@@ -37,6 +37,10 @@ final class Entries {
 			job(Side.PILOT, Page.GATHER, "Dig calcite", Items.CALCITE, "pilot calcite [<count>]",
 					"Takes the calcite around you and packs it into the shulker boxes you carry. Best in an ice cave, or beside a geode.",
 					Option.count("count", "Calcite", 1, 20736, 0, "Until everything is full")),
+			// New in TaskPilot 1.12.0.
+			job(Side.PILOT, Page.GATHER, "Dig obsidian", Items.OBSIDIAN, "pilot obsidian [<count>]",
+					"In the End, on the main island: hollows out the big pillars and packs the obsidian into the shulker boxes you carry. Needs a diamond or netherite pickaxe, best with an elytra. Not while the dragon lives.",
+					Option.count("count", "Obsidian", 1, 20736, 0, "Until everything is full")),
 			job(Side.PILOT, Page.GATHER, "Harvest crops", Items.WHEAT, "pilot harvest",
 					"Picks the ripe crops nearby and plants them again. That is your food."),
 			job(Side.PILOT, Page.GATHER, "Build a farm", Items.DIAMOND_HOE, "pilot farm <width> <length> [<crop>]",
@@ -72,6 +76,9 @@ final class Entries {
 			set(Side.PILOT, Page.END, "Forget cities", Items.BARRIER, "pilot end forget", "Forgets which cities are cleared, so it goes to every one again."),
 
 			// ---- TaskPilot: switches ----
+			// New in TaskPilot 1.12.1.
+			toggle(Side.PILOT, Page.PILOT_SETTINGS, "Stay online when idle", Items.CLOCK, "pilot afk on|off",
+					"A quick sneak on the spot every few minutes, so that a Realm doesn't throw you out.", () -> Bots.setting("afk")),
 			toggle(Side.PILOT, Page.PILOT_SETTINGS, "Pack into shulker boxes", Items.SHULKER_BOX, "pilot pack on|off",
 					"What it digs goes into the shulker boxes you carry.", () -> Bots.setting("pack")),
 			toggle(Side.PILOT, Page.PILOT_SETTINGS, "Dig faster by hand", Items.GOLDEN_PICKAXE, "pilot fastbreak on|off",
@@ -124,6 +131,7 @@ final class Entries {
 		same.put("pilot pack", "its switch shows whether it is on");
 		same.put("pilot end fly", "its switch shows whether it is on");
 		same.put("pilot fastbreak", "its switch shows whether it is on");
+		same.put("pilot afk", "its switch shows whether it is on");
 		same.put("pilot chunks <wide> <deep>", "the map on Dig out, with its buttons for 2 x 2 and 3 x 3");
 		same.put("builder list", "the page Schematics");
 		same.put("builder resume", "the same as start");

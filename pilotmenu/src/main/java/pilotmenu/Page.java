@@ -9,7 +9,7 @@ import net.minecraft.world.item.Items;
 /** The pages, by tab. Those without a side are about the menu itself. */
 enum Page {
 	HOME(null, "Home", Items.COMPASS, ""),
-	GATHER(Side.PILOT, "Gather", Items.OAK_LOG, "Wood, sand, calcite and food"),
+	GATHER(Side.PILOT, "Gather", Items.OAK_LOG, "Wood, sand, calcite, obsidian and food"),
 	MINE(Side.PILOT, "Mine", Items.DIAMOND_PICKAXE, "Dig down for ore"),
 	DIG(Side.PILOT, "Dig out", Items.DIAMOND_SHOVEL, "Clear whole chunks down to bedrock"),
 	END(Side.PILOT, "End trip", Items.SHULKER_SHELL, "Collect shulker shells and elytra"),
