@@ -242,6 +242,9 @@ final class DigTask extends Task {
 			terrain.extraBreakable = allowed;
 			legs = 0;
 			astray = 0;
+			sinking = false;
+			nearest = Double.MAX_VALUE;
+			vain = 0;
 			Pilot.debug(patch == null ? "no patch of " + item + " around here" : "on to a patch of " + patch.blocks().size() + " " + item + " at " + patch.middle().toShortString()
 					+ ", from " + terrain.feet().toShortString());
 			return patch != null;
@@ -261,7 +264,7 @@ final class DigTask extends Task {
 			misses = 0;
 			return true;
 		}
-		if (++legs > MAX_LEGS) {
+		if (++legs > MAX_LEGS || !plant() && stray(feet)) {
 			giveUpPatch();
 			return true;
 		}
@@ -281,13 +284,39 @@ final class DigTask extends Task {
 	private BlockPos shaft;
 	private final Set<BlockPos> badShafts = new HashSet<>();
 	private static final int DEEP = 12;
+	private static final int SLACK = 8;
 	private static final int SHAFT_NEAR = 64;
 	private static final int DRY = 3;
 	private static final int MAX_SHAFTS = 4;
 
+	/** The nearest it has been to the patch, and how many legs ago. */
+	private double nearest;
+	private int vain;
+	private static final int MAX_VAIN = 12;
+
+	/**
+	 * Whether it goes back and forth without coming any nearer. Water or a cave in the way sent it up and down beside one patch for
+	 * minutes, until all its legs were used up. The way over the surface to a shaft does not count, that one leads away at first.
+	 */
+	private boolean stray(BlockPos feet) {
+		if (shaft != null && !sinking) {
+			vain = 0;
+			nearest = Double.MAX_VALUE;
+			return false;
+		}
+		double far = Math.sqrt(feet.distSqr(patch.middle()));
+		if (far < nearest - 1) {
+			nearest = far;
+			vain = 0;
+			return false;
+		}
+		return ++vain > MAX_VAIN;
+	}
+
 	/** On its way to and down the shaft. Returns false when it is deep enough, or there is no dry place. */
 	private boolean sink(BlockPos feet) {
-		if (feet.getY() - patch.middle().getY() <= DEEP || badShafts.size() > MAX_SHAFTS) {
+		// Once it is down there, a few steps up around something do not send it back to the shaft.
+		if (feet.getY() - patch.middle().getY() <= (sinking ? DEEP + SLACK : DEEP) || badShafts.size() > MAX_SHAFTS) {
 			return false;
 		}
 		if (shaft == null || astray >= MAX_ASTRAY - 1) {
@@ -337,6 +366,10 @@ final class DigTask extends Task {
 
 	/** The top of dry land close to the way to the patch, or null when there is nothing but water. */
 	private BlockPos shaft(BlockPos feet, BlockPos goal) {
+		if (terrain.covered(feet) && badShafts.stream().noneMatch(b -> b.distSqr(feet) < 100) && dry(feet) && !nearBuilding(feet)) {
+			// Already down in the rock. Up to the surface and down again somewhere else took a minute or two for every patch.
+			return feet;
+		}
 		BlockPos best = null;
 		double least = Double.MAX_VALUE;
 		for (int x = -SHAFT_NEAR; x <= SHAFT_NEAR; x += 2) {
