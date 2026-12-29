@@ -76,7 +76,7 @@ For clearing chunks, put a bed and a chest with spare pickaxes beside the pit. W
 | `/builder cheat [<name> on\|off]` | Lists the cheats, or switches one |
 | `/builder status`, `/builder help` | |
 
-It gets most blocks of the Overworld and the Nether by itself. You bring wool, leather and ink, whatever comes from the End, from a boss or from an ocean monument, honey, candles, froglights and blaze rods. When something is missing, it builds the rest and says what to put into a chest. Entities such as paintings, item frames and minecarts are left to you.
+It gets most blocks of the Overworld and the Nether by itself. For black dye it hunts squid in rivers and seas. You bring wool, leather, whatever comes from the End, from a boss or from an ocean monument, honey, candles, froglights and blaze rods. When something is missing, it builds the rest and says what to put into a chest. Entities such as paintings, item frames and minecarts are left to you.
 
 Give it food, armour, a sword and good tools. An elytra and a few empty shulker boxes save the most time.
 

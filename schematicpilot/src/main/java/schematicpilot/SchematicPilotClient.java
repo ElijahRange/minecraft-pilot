@@ -337,7 +337,7 @@ public class SchematicPilotClient implements ClientModInitializer {
 	private static LiteralArgumentBuilder<FabricClientCommandSource> blacklist() {
 		SuggestionProvider<FabricClientCommandSource> items = names(c -> BuiltInRegistries.ITEM.keySet().stream().map(Identifier::getPath).toList());
 		SuggestionProvider<FabricClientCommandSource> listed = names(c -> java.util.List.copyOf(Project.current(c.getClient()).blacklist()));
-		return simple("blacklist", (mc, project) -> Pilot.say(mc, project.blacklist().isEmpty() ? "Nothing is on the blacklist. What animals give and what only the End has I never fetch either way."
+		return simple("blacklist", (mc, project) -> Pilot.say(mc, project.blacklist().isEmpty() ? "Nothing is on the blacklist. What only the End has and what animals give, but for the ink of squid, I never fetch either way."
 				: "You bring these yourself: " + String.join(", ", project.blacklist())))
 				.then(unfinished("add", "/builder blacklist add <item>").then(argument("item", StringArgumentType.word()).suggests(items).executes(c -> {
 					String name = StringArgumentType.getString(c, "item");

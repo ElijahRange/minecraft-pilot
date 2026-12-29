@@ -120,7 +120,7 @@ final class FarTask extends Task {
 
 	/** The way to gather this once it is there. */
 	static Task by(Pilot pilot, String item, int count, Sources.Source source) {
-		return item.endsWith("_log") && !item.startsWith("stripped") || WoodTask.fungus(item) ? new WoodTask(pilot, item, count) : new DigTask(pilot, item, count, source);
+		return item.equals("ink_sac") ? new SquidTask(pilot, count) : item.endsWith("_log") && !item.startsWith("stripped") || WoodTask.fungus(item) ? new WoodTask(pilot, item, count) : new DigTask(pilot, item, count, source);
 	}
 
 	private void begin() {

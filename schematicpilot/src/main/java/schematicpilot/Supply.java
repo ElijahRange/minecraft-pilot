@@ -49,13 +49,13 @@ final class Supply {
 	private static final double HIDDEN_COST = DIG_COST * 6;
 	/** What only shears give, besides leaves. */
 	private static final Set<String> SHEARED = Set.of("dead_bush", "fern", "short_grass", "short_dry_grass", "bush", "vine");
-	/** What animals give. Those are the player's, so it neither looks for them nor goes round them. All wool belongs here as well. */
-	private static final Set<String> ANIMAL = Set.of("leather", "rabbit_hide", "ink_sac", "glow_ink_sac", "feather", "egg", "milk_bucket", "honeycomb", "honey_bottle",
+	/** What animals give. Those are the player's, so it neither looks for them nor goes round them. All wool belongs here as well. Only the ink of squid it gets by itself. */
+	private static final Set<String> ANIMAL = Set.of("leather", "rabbit_hide", "glow_ink_sac", "feather", "egg", "milk_bucket", "honeycomb", "honey_bottle",
 			"turtle_scute", "armadillo_scute");
 	/** Where to look for things that it cannot get, or that did not grow anywhere near. */
 	private static final Map<String, String> PLACES = Map.of(
 			"dead_bush", "it grows in deserts, badlands, swamps and old growth taigas, and takes shears",
-			"black_dye", "it is made of ink sacs, and I leave animals to you",
+			"black_dye", "it is made of ink sacs, from the squid in rivers and seas",
 			"blaze_rod", "blaze rods come from the blazes in a Nether fortress",
 			"ochre_froglight", "a frog makes it out of a small magma cube",
 			"verdant_froglight", "a frog makes it out of a small magma cube",

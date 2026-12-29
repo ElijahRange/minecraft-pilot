@@ -1505,3 +1505,10 @@ wildflowers	wildflowers	-	4	-	overworld	land	meadow	446	1	97	144
 yellow_poplar_leaves	yellow_poplar_leaves	shears	1	-	overworld	land	dappled_forest	2895	0.51	65	95
 yellow_terracotta	yellow_terracotta	-	1	-	overworld	land	wooded_badlands	16859	0.09	75	138
 yellow_terracotta	yellow_terracotta	-	1	-	overworld	land	badlands	5258	0.1	75	137
+ink_sac	squid	-	2	-	overworld	herd	river	100	1	63	200
+ink_sac	squid	-	2	-	overworld	herd	ocean	100	1	63	200
+ink_sac	squid	-	2	-	overworld	herd	cold_ocean	100	1	63	200
+ink_sac	squid	-	2	-	overworld	herd	lukewarm_ocean	100	1	63	200
+ink_sac	squid	-	2	-	overworld	herd	deep_ocean	100	1	63	200
+ink_sac	squid	-	2	-	overworld	herd	deep_cold_ocean	100	1	63	200
+ink_sac	squid	-	2	-	overworld	herd	deep_lukewarm_ocean	100	1	63	200

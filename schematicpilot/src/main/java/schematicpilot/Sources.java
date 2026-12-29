@@ -41,9 +41,14 @@ final class Sources {
 			return !built() && !CAVES.contains(place) && much * open >= SEEN && high >= SURFACE;
 		}
 
+		/** The only animal it goes for. much is what those in a thousand chunks give. */
+		boolean squid() {
+			return block.equals("squid");
+		}
+
 		/** On the bottom of the sea, where it doesn't go. Kelp grows up to the surface. */
 		boolean wet() {
-			return place.endsWith("ocean") && !block.endsWith("ice") && !block.startsWith("snow") && !block.startsWith("kelp");
+			return !squid() && place.endsWith("ocean") && !block.endsWith("ice") && !block.startsWith("snow") && !block.startsWith("kelp");
 		}
 
 		/** The Warden comes for whoever makes a noise there. */
@@ -53,6 +58,9 @@ final class Sources {
 
 		/** Ticks for one, by how far apart they are. */
 		double effort() {
+			if (squid()) {
+				return 15 + 14000.0 / Math.max(1, much);
+			}
 			double near = Math.max(0.3, much * each * (surface() ? open : 1));
 			return surface() ? 6 + 150 / Math.sqrt(near) : 20 + 900 / Math.cbrt(near);
 		}
