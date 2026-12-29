@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "taskpilot",
+	"version": "${version}",
+	"name": "TaskPilot",
+	"description": "Gathers wood, builds crop farms and mines for you. Type /pilot help in game.",
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"taskpilot.TaskPilotClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
