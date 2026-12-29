@@ -458,7 +458,7 @@ final class BuildTask extends Task {
 		terrain.extraBreakable = p -> digSet.contains(p) || (effort >= 2 && ownBlock(p));
 		terrain.wetBreakable = p -> digSet.contains(p) && !soaked(p) || terrain.placed.contains(p);
 		terrain.placeCost = p -> narrow(p) || falls(p) ? 400 : plan.wantsBlock(p) ? 60 : 0;
-		terrain.digCost = p -> plan.wantsBlock(p) && !digSet.contains(p) && !terrain.placed.contains(p) ? 60 : 0;
+		terrain.digCost = p -> plan.wantsBlock(p) && !digSet.contains(p) && !terrain.placed.contains(p) ? glass(terrain.state(p)) ? 400 : 60 : 0;
 		terrain.ownContainer = own::contains;
 		terrain.doorway = plan::wantsBlock;
 		terrain.noClimbing = p -> false;
@@ -484,10 +484,18 @@ final class BuildTask extends Task {
 		return true;
 	}
 
-	/** A finished block that can be taken out and put back without losing it. */
+	/** Is lost when it is dug, with most tools. */
+	private static boolean glass(BlockState state) {
+		return Terrain.id(state).contains("glass");
+	}
+
+	/**
+	 * A finished block that can be taken out and put back without losing it. Glass is not one, but when it is shut in, the way out may
+	 * lead through that as well: between new windows and old walls that are not in the plan, there was nothing else it could dig.
+	 */
 	private boolean ownBlock(BlockPos pos) {
 		BlockState state = terrain.state(pos);
-		return plan.wantsBlock(pos) && !state.isAir() && !state.hasBlockEntity() && !Terrain.id(state).contains("glass")
+		return plan.wantsBlock(pos) && !state.isAir() && !state.hasBlockEntity() && (stage == Stage.LEAVE || !glass(state))
 				&& !Terrain.id(state).endsWith("ice") && bag.canHarvest(state) && (stage == Stage.LEAVE || !PRECIOUS.matcher(Terrain.id(state)).find());
 	}
 
