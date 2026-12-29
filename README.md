@@ -1,0 +1,101 @@
+# Minecraft Pilot
+
+Three client-side Fabric mods for **Minecraft 26.4.1** that play for you.
+
+| Mod | Command | What it does |
+| --- | --- | --- |
+| **TaskPilot** | `/pilot` | Chops wood, digs sand and calcite, farms, mines ores, clears whole chunks down to bedrock, clears end cities |
+| **SchematicPilot** | `/builder` | Builds a Litematica `.litematic` file in survival and gathers what it needs, also from far away with an elytra |
+| **Pilot Menu** | press `V` | A menu to click through for everything the other two can do |
+
+They work alone or together. TaskPilot and SchematicPilot never run at the same time.
+
+**These mods cheat.** They dig several blocks at once, fall without damage, fly with an elytra without rockets, and can look for ore through the ground. Many servers forbid that and ban for it. Only use them where everybody who plays there has agreed to it.
+
+## Install
+
+You need Minecraft 26.4.1, [Fabric Loader](https://fabricmc.net/) 0.20.1 or newer, [Fabric API](https://modrinth.com/mod/fabric-api) for 26.4.1 and Java 25. The mods are plain Java, so they should run on Windows, macOS and Linux. So far they have only been played on Windows.
+
+1. Download the three `.jar` files from the [latest release](../../releases/latest).
+2. Put them into the `mods` folder of your Minecraft profile, together with Fabric API.
+3. Start the game and press `V`.
+
+Litematica is not needed for building, but it helps you to see where a schematic will stand.
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| `V` | Opens and closes the menu |
+| `K` | Stops TaskPilot |
+| `J` | Stops SchematicPilot |
+| `N` | Fast breaking when you dig by hand, on or off |
+
+All of them can be changed in Options, Controls.
+
+## TaskPilot
+
+| Command | What it does |
+| --- | --- |
+| `/pilot wood [logs]` | Chops trees and replants them |
+| `/pilot sand [count]`, `/pilot calcite [count]` | Digs sand in a desert, or the calcite around you |
+| `/pilot mine <ore> [count] [xray]` | Mines an ore. With `xray` it digs straight to ore hidden in the loaded chunks |
+| `/pilot mine netherite [count] [xray]` | Mines ancient debris in the Nether |
+| `/pilot chunk`, `/pilot chunk start` | Shows what clearing this chunk takes, or clears it |
+| `/pilot chunks <wide> <deep>`, `/pilot area <x1> <z1> <x2> <z2> [start]` | The same for several chunks |
+| `/pilot up` | Digs straight up to the surface, around lava |
+| `/pilot farm [width] [length] [crop]`, `/pilot harvest` | Builds a farm, or picks and replants ripe crops |
+| `/pilot end seed <seed>`, `/pilot end start`, `/pilot end home` | Finds end cities by the seed, clears them, flies back |
+| `/pilot pack on\|off` | Packs what it digs into the shulker boxes you carry |
+| `/pilot cheat [<name> on\|off]` | Lists the cheats, or switches one |
+| `/pilot status`, `/pilot stop`, `/pilot help` | |
+
+For clearing chunks, put a bed and a chest with spare pickaxes beside the pit. With an elytra in the bag it flies out of the pit and back.
+
+## SchematicPilot
+
+1. Put the `.litematic` file into the `schematics` folder of your Minecraft folder.
+2. `/builder load <name>`
+3. `/builder at <x> <y> <z>`: where the corner with the lowest x, y and z goes. Or stand there and type `/builder here`.
+4. `/builder preview` and `/builder show` to check. Neither changes anything. **Everything inside the bounds that is not part of the schematic gets cleared.**
+5. Look at a chest it may use and type `/builder chest add`.
+6. `/builder start`
+
+`/builder stop` or `J` stops it. `/builder start` carries on, also after restarting the game.
+
+| Command | What it does |
+| --- | --- |
+| `/builder rotate <0\|90\|180\|270>` | Turns the schematic |
+| `/builder swap <block> <other>` | Uses another block instead |
+| `/builder seed <number>` | Tells it the world seed. With an elytra it then flies to wherever the land has what the build takes |
+| `/builder blacklist [add\|remove <item>]` | What it never fetches or makes, because you bring it |
+| `/builder boxes`, `fast`, `stock`, `workshop`, `water` `<on\|off>` | How it works |
+| `/builder cheat [<name> on\|off]` | Lists the cheats, or switches one |
+| `/builder status`, `/builder help` | |
+
+It gets most blocks of the Overworld and the Nether by itself. You bring wool, leather and ink, whatever comes from the End, from a boss or from an ocean monument, honey, candles, froglights and blaze rods. When something is missing, it builds the rest and says what to put into a chest. Entities such as paintings, item frames and minecarts are left to you.
+
+Give it food, armour, a sword and good tools. An elytra and a few empty shulker boxes save the most time.
+
+## Build it yourself
+
+You need a JDK 25. Each folder is a Gradle project of its own.
+
+```sh
+sh gradlew -p taskpilot build
+sh gradlew -p schematicpilot build
+sh gradlew -p pilotmenu build
+```
+
+On Windows `gradlew.bat` instead of `sh gradlew`. The jar is in `<folder>/build/libs`.
+
+## Good to know
+
+- Everything is made for 26.4.1 and has to be changed for other versions.
+- The mods talk to nobody but the Minecraft server you play on.
+- Settings, and what is known about each world (also the seed you typed in), are in the `config` folder of your Minecraft folder, in files that begin with `taskpilot`, `schematicpilot` and `pilotmenu`. Don't share those.
+- Written with the help of Claude.
+
+## Licence
+
+[MIT](LICENSE). Not an official Minecraft product, and not approved by or associated with Mojang or Microsoft.
