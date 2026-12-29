@@ -657,6 +657,7 @@ final class BuildTask extends Task {
 		crammed = false;
 		saidFull = false;
 		saidHungry = false;
+		saidNoFood = false;
 		flings = 0;
 		boxTrouble = 0;
 		restocks = 0;
@@ -665,6 +666,8 @@ final class BuildTask extends Task {
 		brimming.clear();
 		barrelTries = 0;
 		fruitless = 0;
+		journeysOut = 0;
+		complained.clear();
 		leastToGo = Integer.MAX_VALUE;
 		strays.clear();
 		// Or the next comparison finds the same as the last one and ends the job.
@@ -2706,6 +2709,10 @@ final class BuildTask extends Task {
 			double far = spot.place().distance(terrain.feet());
 			if (!pilot.wings.lasts(far + spot.place().distance(plan.corner))) {
 				// There, and home from there.
+				if (!out()) {
+					// It does not get there from home, so the next trip is for something else.
+					duds.put(item, MAX_DUDS);
+				}
 				continue;
 			}
 			if (far < way) {
@@ -2716,16 +2723,45 @@ final class BuildTask extends Task {
 		return best;
 	}
 
-	private boolean saidWorn;
 	private int ways;
 	private static final int MAX_WAYS = 3;
 
-	/** The elytra lasts for a flight to at least one of them and home again. */
-	private boolean reaches(Set<Item> items) {
-		if (items.stream().anyMatch(this::beyond)) {
-			return true;
+	/** Why it cannot set out for something far away, or null when it can. */
+	private String grounded(Item item) {
+		if (!distant(item)) {
+			return null;
 		}
-		return items.stream().filter(this::distant).map(i -> abroad.best(Rules.name(i), 64, plan.corner)).anyMatch(s -> s != null && pilot.wings.lasts(2 * s.place().distance(plan.corner)));
+		if (starving() && meal() == null) {
+			return HUNGER;
+		}
+		if (beyond(item)) {
+			return null;
+		}
+		Abroad.Spot spot = abroad == null ? null : abroad.best(Rules.name(item), 64, plan.corner);
+		// There, and home from there.
+		return spot == null || pilot.wings.lasts(2 * spot.place().distance(plan.corner)) ? null : WORN_WINGS;
+	}
+
+	private static final String HUNGER = "I am hungry and have nothing to eat for such a long way";
+	private static final String WORN_WINGS = "my elytra has too few uses left for the way there and back";
+
+	/** Says once for each reason what it does not set out for. */
+	private void complain(Set<Item> items) {
+		for (String why : List.of(HUNGER, WORN_WINGS)) {
+			List<Item> kept = items.stream().filter(i -> why.equals(grounded(i))).toList();
+			if (!kept.isEmpty() && complained.add(why)) {
+				pilot.trouble("I do not set out for " + kept.stream().limit(6).map(Rules::name).collect(Collectors.joining(", ")) + ": " + why + ". "
+						+ (why.equals(HUNGER) ? "Give me food, or put some in a chest I know." : "Give me a mended one."));
+			}
+		}
+	}
+
+	private final Set<String> complained = new HashSet<>();
+
+	/** Food in one of the chests, or null. */
+	private Item meal() {
+		return project.chests.values().stream().filter(c -> c != null).flatMap(c -> c.keySet().stream())
+				.filter(i -> Bag.food(new ItemStack(i)) && !stuckInChest.contains(i)).findFirst().orElse(null);
 	}
 
 	private boolean starving() {
@@ -2791,6 +2827,8 @@ final class BuildTask extends Task {
 	private int journeys;
 	private int returns;
 	private int fruitless;
+	/** The last trip brought all it was for, or at least a handful. */
+	private boolean paid;
 	private int leastToGo = Integer.MAX_VALUE;
 	private int fittings;
 	private boolean dirtTried;
@@ -2906,6 +2944,7 @@ final class BuildTask extends Task {
 			case TRIP -> {
 				if (!travel()) {
 					bag.home();
+					paid = goals.keySet().stream().allMatch(i -> left(i) <= 0) || goals.keySet().stream().mapToInt(i -> Math.max(0, carried(i) - had.get(i))).sum() >= HANDFUL;
 					Pilot.debug("back with " + goals.keySet().stream().map(i -> carried(i) - had.get(i) + " of " + goals.get(i) + " " + Rules.name(i)).collect(Collectors.joining(", ")) + ", " + ended);
 					leg = Leg.HOME;
 				}
@@ -2949,9 +2988,15 @@ final class BuildTask extends Task {
 		going = null;
 		Map<Item, Integer> rest = new HashMap<>(raw);
 		rest.keySet().removeIf(item -> duds.getOrDefault(item, 0) >= MAX_DUDS || beyond(item) && ErrandTask.useless(item));
+		int all = rest.values().stream().mapToInt(Integer::intValue).sum();
+		// Five flowers were all it went for, and it has them. That is a small trip, but not one in vain.
+		fruitless = !paid && all > leastToGo - HANDFUL ? fruitless + 1 : 0;
+		paid = false;
+		leastToGo = Math.min(leastToGo, all);
+		// What is out of reach must not keep it from fetching the rest.
+		complain(rest.keySet());
+		rest.keySet().removeIf(item -> grounded(item) != null);
 		int left = rest.values().stream().mapToInt(Integer::intValue).sum();
-		fruitless = left > leastToGo - HANDFUL ? fruitless + 1 : 0;
-		leastToGo = Math.min(leastToGo, left);
 		Pilot.debug("to stock up: " + describe(rest) + ", in the chests " + describe(inChests()));
 		if (left < WORTH_STOCKING || !project.stock()) {
 			// A handful from around here can wait until it builds. What lies far away can't, a few of each at a time.
@@ -2959,16 +3004,6 @@ final class BuildTask extends Task {
 		}
 		if (rest.isEmpty() || journeys >= MAX_JOURNEYS || fruitless >= MAX_DUDS) {
 			return false;
-		}
-		if (rest.keySet().stream().anyMatch(this::distant) && !reaches(rest.keySet())) {
-			if (!saidWorn) {
-				saidWorn = true;
-				pilot.trouble("My elytra has too few uses left to fetch " + rest.keySet().stream().filter(this::distant).limit(6).map(Rules::name).collect(Collectors.joining(", ")) + ". Give me a mended one.");
-			}
-			rest.keySet().removeIf(this::distant);
-			if (rest.isEmpty()) {
-				return false;
-			}
 		}
 		away = rest.keySet().stream().allMatch(this::distant);
 		through = away && rest.keySet().stream().allMatch(this::beyond);
@@ -3125,8 +3160,7 @@ final class BuildTask extends Task {
 			duds.put(item, MAX_DUDS);
 		}
 		if (free() > LITTLE_ROOM && bag.count(Bag::food) < PROVISIONS) {
-			Item meal = project.chests.values().stream().filter(c -> c != null).flatMap(c -> c.keySet().stream())
-					.filter(i -> Bag.food(new ItemStack(i)) && !stuckInChest.contains(i)).findFirst().orElse(null);
+			Item meal = meal();
 			if (meal != null) {
 				startSub(meal, () -> ChestTask.take(pilot, project, Map.of(meal, FOOD_LOAD)));
 				return true;
@@ -7205,6 +7239,12 @@ final class BuildTask extends Task {
 		for (Map.Entry<Item, Integer> entry : steps.gather.entrySet()) {
 			Item item = entry.getKey();
 			if (distant(item)) {
+				String why = grounded(item);
+				if (why != null) {
+					complain(Set.of(item));
+					supply.giveUp(item, why);
+					return fetch(list, depth);
+				}
 				if (journeysOut++ >= MAX_JOURNEYS_OUT) {
 					supply.giveUp(item, "could not get " + Rules.name(item) + " from far away");
 					return fetch(list, depth);
@@ -7758,6 +7798,11 @@ final class BuildTask extends Task {
 			return false;
 		}
 		int level = terrain.player.getFoodData().getFoodLevel();
+		if (!saidNoFood && (lookedInChests || project.chests.isEmpty()) && bag.count(Bag::food) == 0 && meal() == null && terrain.level.getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL) {
+			// Said while there is still time. It used to speak up only when it was starving, hours into the build and far from home.
+			saidNoFood = true;
+			pilot.trouble("I have no food along, and there is none in the chests I know. A long build takes a stack or two. Without it I don't heal, and I make no long trips once I am hungry.");
+		}
 		// Wounds only heal from 18 up.
 		if (level >= (terrain.player.getHealth() <= HURT ? 18 : HUNGRY) || bag.count(Bag::food) > 0 || bag.full()) {
 			return false;
@@ -7781,6 +7826,7 @@ final class BuildTask extends Task {
 	}
 
 	private boolean saidHungry;
+	private boolean saidNoFood;
 
 	/** Makes room when the bag is full: throws out common stone and dirt, or puts spare things in a chest. */
 	private boolean tidy() {
