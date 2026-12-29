@@ -720,6 +720,7 @@ final class BuildTask extends Task {
 		}
 		if (sub != null) {
 			stillSince = age;
+			circlesSince = circlesSeen = terrain.player.tickCount;
 			runSub();
 			return;
 		}
@@ -834,6 +835,10 @@ final class BuildTask extends Task {
 
 	/** Whatever holds it up, a comparison and another try for everything is better than standing there for the rest of the night. */
 	private boolean stuck() {
+		if (circles()) {
+			anew();
+			return true;
+		}
 		// While clearing up it may look for a way to one climbing block after the other from the same place, for a long time.
 		int now = java.util.Objects.hash(placedCount, lastDig, terrain.feet(), stage, cursor, todoKey.size(), digSet.size(), terrain.placed.size(), effort,
 				cleanupTries, cleanupLast, cleanupLater.size(), cleanupSkipped.size(), leftAlone.size());
@@ -850,6 +855,51 @@ final class BuildTask extends Task {
 				+ (pilot.far.busy() ? ", digging from afar" : "") + ", furnaces " + baking + ", " + bag.slots() + (bag.sure() ? "" : ", not sure of the bag") + ", in hand " + terrain.player.getMainHandItem();
 		Pilot.debug("stood still for " + STILL + " ticks: " + doing);
 		Helper.note(pilot.mc, Helper.PROBLEM, "I stood still, so I look at everything anew: " + doing);
+		anew();
+		return true;
+	}
+
+	/** To and fro for so long without anything coming of it. By the clock of the player, because in the air nothing in here gets a turn. */
+	private static final int CIRCLES = 1800;
+	/** Not here for so long, it was busy with something else, such as a fight. */
+	private static final int ELSEWHERE = 400;
+	private static final int STAY_DOWN = 6000;
+	private int circlesSince;
+	private int circlesSeen;
+	private int circlesWith;
+
+	/** Whether it is under way all the time and gets nothing done. */
+	private boolean circles() {
+		int now = terrain.player.tickCount;
+		boolean away = now < circlesSeen || now - circlesSeen > ELSEWHERE;
+		circlesSeen = now;
+		if (away || waiting || mapping) {
+			circlesSince = now;
+			return false;
+		}
+		if (age % 5 != 0) {
+			return false;
+		}
+		int done = java.util.Objects.hash(placedCount, lastDig, stage, cursor, todoKey.size(), digSet.size(), terrain.placed.size(), effort,
+				cleanupTries, cleanupLast, cleanupLater.size(), cleanupSkipped.size(), leftAlone.size(), bag.counts());
+		if (done != circlesWith) {
+			circlesWith = done;
+			circlesSince = now;
+			return false;
+		}
+		if (now - circlesSince < CIRCLES) {
+			return false;
+		}
+		circlesSince = now;
+		String doing = stage + ", at " + terrain.feet().toShortString() + (walker.active() && walker.end() != null ? ", on the way to " + walker.end().toShortString() : "") + ", " + digSet.size() + " to dig, " + todoKey.size() + " to place";
+		Pilot.debug("to and fro for " + CIRCLES + " ticks: " + doing);
+		Helper.note(pilot.mc, Helper.PROBLEM, "I went to and fro without getting anything done, so I look at everything anew: " + doing);
+		pilot.wings.rest(STAY_DOWN);
+		return true;
+	}
+
+	/** Lets go of whatever it is at, and compares everything once more. */
+	private void anew() {
 		if (terrain.player.containerMenu != terrain.player.inventoryMenu) {
 			terrain.player.closeContainer();
 		}
@@ -863,7 +913,6 @@ final class BuildTask extends Task {
 		again = false;
 		stage = Stage.SURVEY;
 		settle = 2 * answer();
-		return true;
 	}
 
 	// ---- Comparing
@@ -1830,6 +1879,13 @@ final class BuildTask extends Task {
 	/** Ticks spent standing there without anything coming out. */
 	private int barren;
 	private int barrenSince;
+	/** How often it has set out since the last block came out. */
+	private int legs;
+	private static final int MAX_LEGS = 10;
+	/** For the scenes: flies while it clears in passing, as 0.3.0 to 0.4.2 did. */
+	static boolean soars;
+	/** For the scenes: sets out as often as it likes. */
+	static boolean tireless;
 	private int rested;
 	private int sweptAt;
 
@@ -1867,6 +1923,11 @@ final class BuildTask extends Task {
 		if (lastDig != barrenSince) {
 			barrenSince = lastDig;
 			barren = 0;
+			legs = 0;
+		}
+		if (legs > MAX_LEGS && !tireless) {
+			legs = 0;
+			return endSweep("set out " + MAX_LEGS + " times without a block coming out");
 		}
 		if (barren > (pilot.far.underWay() ? SLOW_LIMIT : SWEEP_LIMIT)) {
 			return endSweep("nothing dug for " + barren + " ticks");
@@ -2088,7 +2149,7 @@ final class BuildTask extends Task {
 				wayOutAt = age + SWEEP_LIMIT;
 				sweepTo = next;
 				sweeping = true;
-				walker.start(PathSearch.within(terrain, List.of(next)), true, null, STRIDE_NODES);
+				stride(PathSearch.within(terrain, List.of(next)));
 				return true;
 			}
 			return false;
@@ -2098,8 +2159,17 @@ final class BuildTask extends Task {
 		}
 		sweepTo = spot;
 		sweeping = true;
-		walker.start(PathSearch.closer(spot, 1), true, null, STRIDE_NODES);
+		stride(PathSearch.closer(spot, 1));
 		return true;
+	}
+
+	private void stride(PathSearch.Goal goal) {
+		legs++;
+		if (soars) {
+			walker.start(goal, true, null, STRIDE_NODES);
+		} else {
+			walker.stride(goal, STRIDE_NODES);
+		}
 	}
 
 	private int wayOutAt;

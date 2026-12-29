@@ -83,6 +83,8 @@ final class Walker {
 	private int landing;
 	/** No way through the air was any good. */
 	private boolean grounded;
+	/** This whole way is for walking. */
+	private boolean afoot;
 	private int crashes;
 	private static final int MAX_CRASHES = 2;
 	/** So long it looks for a way through the air. After that it looks for one on foot, the same as without an elytra. */
@@ -156,6 +158,19 @@ final class Walker {
 
 	/** nodes: how long to look for a way at the most, for what is close by or not worth more. 0 is the usual. */
 	void start(PathSearch.Goal newGoal, boolean mayDig, Predicate<ItemStack> scaffoldItems, int nodes) {
+		start(newGoal, mayDig, scaffoldItems, nodes, false);
+	}
+
+	/**
+	 * Digs its way there without taking off, for whoever works along the way. In the air nothing can be dug, and with the next
+	 * flight it would leave behind what it has just begun, for good.
+	 */
+	void stride(PathSearch.Goal newGoal, int nodes) {
+		start(newGoal, true, null, nodes, true);
+	}
+
+	private void start(PathSearch.Goal newGoal, boolean mayDig, Predicate<ItemStack> scaffoldItems, int nodes, boolean walks) {
+		afoot = walks;
 		budget = nodes;
 		loose = false;
 		goal = newGoal;
@@ -164,7 +179,7 @@ final class Walker {
 		all = false;
 		replans = 0;
 		hoists = 0;
-		grounded = false;
+		grounded = afoot;
 		crashes = 0;
 		plan();
 	}
@@ -203,7 +218,7 @@ final class Walker {
 	void again() {
 		if (goal != null) {
 			replans = 0;
-			grounded = false;
+			grounded = afoot;
 			plan();
 		}
 	}

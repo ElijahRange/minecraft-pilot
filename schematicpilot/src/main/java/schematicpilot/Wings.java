@@ -105,6 +105,8 @@ final class Wings {
 	private boolean flew;
 	private int refused;
 	private boolean told;
+	/** Until then it stays on the ground. */
+	private int restUntil;
 	/** The elytra is in the other hand because it was put there from here. */
 	private boolean lent;
 	/** The job is over, and the player steers. */
@@ -171,9 +173,14 @@ final class Wings {
 		return player.getItemBySlot(EquipmentSlot.CHEST);
 	}
 
+	/** No flights for so many ticks. */
+	void rest(int ticks) {
+		restUntil = player.tickCount + ticks;
+	}
+
 	/** Whether it can set out right now. Without that everything goes on foot, as if there were no elytra. */
 	boolean ready() {
-		if (!on || refused >= REFUSALS) {
+		if (!on || refused >= REFUSALS || player.tickCount < restUntil) {
 			return false;
 		}
 		int uses = uses();
