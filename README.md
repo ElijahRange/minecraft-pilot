@@ -4,7 +4,7 @@ Three client-side Fabric mods for **Minecraft 26.4.1** that play for you.
 
 | Mod | Command | What it does |
 | --- | --- | --- |
-| **TaskPilot** | `/pilot` | Chops wood, digs sand and calcite, farms, mines ores, clears whole chunks down to bedrock, clears end cities |
+| **TaskPilot** | `/pilot` | Chops wood, digs sand and calcite, farms, mines ores, clears whole chunks down to bedrock, clears end cities, mines obsidian in the End |
 | **SchematicPilot** | `/builder` | Builds a Litematica `.litematic` file in survival and gathers what it needs, also from far away with an elytra |
 | **Pilot Menu** | press `V` | A menu to click through for everything the other two can do |
 
@@ -44,9 +44,11 @@ All of them can be changed in Options, Controls.
 | `/pilot chunk`, `/pilot chunk start` | Shows what clearing this chunk takes, or clears it |
 | `/pilot chunks <wide> <deep>`, `/pilot area <x1> <z1> <x2> <z2> [start]` | The same for several chunks |
 | `/pilot up` | Digs straight up to the surface, around lava |
+| `/pilot obsidian [count]` | In the End, once the dragon is dead: hollows out the obsidian pillars and packs the obsidian into the shulker boxes you carry |
 | `/pilot farm [width] [length] [crop]`, `/pilot harvest` | Builds a farm, or picks and replants ripe crops |
 | `/pilot end seed <seed>`, `/pilot end start`, `/pilot end home` | Finds end cities by the seed, clears them, flies back |
 | `/pilot pack on\|off` | Packs what it digs into the shulker boxes you carry |
+| `/pilot afk on\|off` | Stays online while you are idle, with a quick sneak on the spot every four minutes. On from the start |
 | `/pilot cheat [<name> on\|off]` | Lists the cheats, or switches one |
 | `/pilot status`, `/pilot stop`, `/pilot help` | |
 
