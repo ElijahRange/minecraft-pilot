@@ -150,17 +150,17 @@ final class Bag {
 
 	/** So many logs can be stripped with what is there. */
 	int strips() {
-		return player.getInventory().getNonEquipmentItems().stream().filter(s -> !s.isEmpty() && strips(s)).mapToInt(Bag::uses).sum();
+		return player.getInventory().getNonEquipmentItems().stream().filter(s -> !s.isEmpty() && strips(s)).mapToInt(s -> Mending.lasts(s, uses(s))).sum();
 	}
 
 	/** A good one that has only the uses left that it is not to go below. */
 	static boolean spentPickaxe(ItemStack stack) {
-		return id(stack).endsWith("_pickaxe") && uses(stack) <= 0 && !stack.has(DataComponents.CUSTOM_NAME);
+		return !Mending.spares(stack) && id(stack).endsWith("_pickaxe") && uses(stack) <= 0 && !stack.has(DataComponents.CUSTOM_NAME);
 	}
 
 	/** One more use will not break it. */
 	static boolean sound(ItemStack stack) {
-		return !stack.isDamageableItem() || stack.getMaxDamage() - stack.getDamageValue() > 1;
+		return Mending.spares(stack) ? uses(stack) > 0 : !stack.isDamageableItem() || stack.getMaxDamage() - stack.getDamageValue() > 1;
 	}
 
 	static boolean silkTouch(ItemStack stack) {
@@ -219,7 +219,7 @@ final class Bag {
 		for (int i = 0; i < MAIN_SLOTS; i++) {
 			ItemStack stack = player.getInventory().getItem(i);
 			// The server ignores an ordinary hit with a spear.
-			if (stack.isEmpty() || !wanted.test(stack) || stack.has(DataComponents.PIERCING_WEAPON) || stack.isDamageableItem() && stack.getMaxDamage() - stack.getDamageValue() <= MIN_DURABILITY) {
+			if (stack.isEmpty() || !wanted.test(stack) || stack.has(DataComponents.PIERCING_WEAPON) || stack.isDamageableItem() && Mending.left(stack) <= (Mending.spares(stack) ? Mending.fighting() : MIN_DURABILITY)) {
 				continue;
 			}
 			double strength = damage(stack) / Math.max(HURT_AGAIN, 20 / modified(stack, Attributes.ATTACK_SPEED, Attributes.DEFAULT_ATTACK_SPEED));
@@ -260,8 +260,17 @@ final class Bag {
 	/** careful: with something that hits only what it is aimed at, if there is an axe. */
 	boolean wield(boolean careful) {
 		int best = careful ? bestWeapon(s -> id(s).endsWith("_axe")) : -1;
+		if (best < 0 && careful && Mending.on()) {
+			// Anything but a sword, which hits whoever stands beside.
+			best = bestWeapon(s -> !s.is(ItemTags.SWORDS));
+			best = best < 0 ? bareSlot() : best;
+		}
 		if (best < 0) {
 			best = bestWeapon();
+		}
+		if (best < 0 && Mending.spares(player.getInventory().getSelectedItem())) {
+			// The last of what is fought with is spared as well.
+			best = bareSlot();
 		}
 		if (best < 0 || best == player.getInventory().getSelectedSlot()) {
 			return true;
@@ -283,17 +292,17 @@ final class Bag {
 	/** Uses before it is put away. Plain wooden and stone ones may break, or dozens of worn ones would fill the bag. */
 	static int uses(ItemStack stack) {
 		boolean simple = !personal(stack) && (id(stack).startsWith("stone_") || id(stack).startsWith("wooden_"));
-		return stack.getMaxDamage() - stack.getDamageValue() - (simple ? 0 : MIN_DURABILITY);
+		return stack.getMaxDamage() - stack.getDamageValue() - (simple ? 0 : Mending.spares(stack) ? Mending.reserve(stack) : MIN_DURABILITY);
 	}
 
 	/** Whether there is a tool of this kind left that it may still use. */
 	boolean equipped(String kind) {
-		return player.getInventory().getNonEquipmentItems().stream().anyMatch(s -> !s.isEmpty() && Rules.isTool(s, kind) && !silkTouch(s) && uses(s) > 0);
+		return player.getInventory().getNonEquipmentItems().stream().anyMatch(s -> !s.isEmpty() && Rules.isTool(s, kind) && Mending.everyday(s, kind) && uses(s) > 0);
 	}
 
 	/** The same as a number, for all of them together. */
 	int usesOf(String kind) {
-		return player.getInventory().getNonEquipmentItems().stream().filter(s -> !s.isEmpty() && Rules.isTool(s, kind) && !silkTouch(s)).mapToInt(s -> Math.max(0, uses(s))).sum();
+		return player.getInventory().getNonEquipmentItems().stream().filter(s -> !s.isEmpty() && Rules.isTool(s, kind) && Mending.everyday(s, kind)).mapToInt(s -> Mending.lasts(s, Math.max(0, uses(s)))).sum();
 	}
 
 	/** Blocks that all pickaxes together can still dig. */
@@ -301,7 +310,7 @@ final class Bag {
 		int uses = 0;
 		for (int i = 0; i < MAIN_SLOTS; i++) {
 			ItemStack stack = player.getInventory().getItem(i);
-			uses += !stack.isEmpty() && usablePickaxe(stack) && !silkTouch(stack) ? uses(stack) : 0;
+			uses += !stack.isEmpty() && usablePickaxe(stack) && !silkTouch(stack) ? Mending.lasts(stack, uses(stack)) : 0;
 		}
 		return uses;
 	}
@@ -336,7 +345,7 @@ final class Bag {
 
 	/** Has a tool of this kind with silk touch, or of any kind when it is empty. */
 	boolean hasSilk(String kind) {
-		return count(s -> silkTouch(s) && s.isDamageableItem() && s.getMaxDamage() - s.getDamageValue() > MIN_DURABILITY && id(s).endsWith(kind)) > 0;
+		return count(s -> silkTouch(s) && s.isDamageableItem() && (Mending.spares(s) ? uses(s) > 0 : s.getMaxDamage() - s.getDamageValue() > MIN_DURABILITY) && id(s).endsWith(kind)) > 0;
 	}
 
 	/** How many more of an item there is room for. */
@@ -488,7 +497,7 @@ final class Bag {
 		Set<Integer> spent = new java.util.TreeSet<>();
 		for (int i = 0; i < MAIN_SLOTS; i++) {
 			ItemStack stack = player.getInventory().getItem(i);
-			if (stack.isDamageableItem() && (Rules.isTool(stack, "pickaxe") || Rules.isTool(stack, "shovel") || Rules.isTool(stack, "axe")) && uses(stack) <= 0 && !stack.has(DataComponents.CUSTOM_NAME) && i != lender) {
+			if (stack.isDamageableItem() && (Rules.isTool(stack, "pickaxe") || Rules.isTool(stack, "shovel") || Rules.isTool(stack, "axe")) && uses(stack) <= 0 && !stack.has(DataComponents.CUSTOM_NAME) && !Mending.spares(stack) && i != lender) {
 				spent.add(i);
 			}
 		}
@@ -555,7 +564,7 @@ final class Bag {
 	/** Digging speed with the best tool there is, compared with what is in hand now. */
 	float gain(BlockState state) {
 		int best = bestTool(state);
-		return best < 0 ? 1f : Math.max(1f, player.getInventory().getItem(best).getDestroySpeed(state) / Math.max(1f, player.getInventory().getSelectedItem().getDestroySpeed(state)));
+		return best < 0 ? 1f : Math.max(1f, speed(player.getInventory().getItem(best), state) / Math.max(1f, speed(player.getInventory().getSelectedItem(), state)));
 	}
 
 	static boolean food(ItemStack stack) {
@@ -814,7 +823,13 @@ final class Bag {
 
 	float toolSpeed(BlockState state) {
 		int best = bestTool(state);
-		return best < 0 ? 1f : Math.max(1f, player.getInventory().getItem(best).getDestroySpeed(state));
+		return best < 0 ? 1f : Math.max(1f, speed(player.getInventory().getItem(best), state));
+	}
+
+	/** With what Efficiency adds, for those who count on such tools. */
+	private static float speed(ItemStack stack, BlockState state) {
+		float speed = stack.getDestroySpeed(state);
+		return Mending.on() && speed > 1 ? speed + efficiency(stack) : speed;
 	}
 
 	/** What Efficiency adds to the digging speed: its level squared, plus 1. */
@@ -832,13 +847,16 @@ final class Bag {
 	/** The slot of the tool with the most Efficiency, or -1. A worn one does as well, because nothing is dug with it. */
 	int quickest() {
 		int best = -1;
-		int most = efficiency(player.getInventory().getSelectedItem());
+		ItemStack held = player.getInventory().getSelectedItem();
+		int most = Mending.spares(held) && uses(held) <= 0 ? 0 : efficiency(held);
 		if (most > 0) {
 			best = player.getInventory().getSelectedSlot();
 		}
 		for (int i = 0; i < MAIN_SLOTS; i++) {
-			int adds = efficiency(player.getInventory().getItem(i));
-			if (adds > most) {
+			ItemStack stack = player.getInventory().getItem(i);
+			int adds = efficiency(stack);
+			// A server that is late finishes a block with it now and then, and one after the other that would use up the reserve too.
+			if (adds > most && !(Mending.spares(stack) && uses(stack) <= 0)) {
 				best = i;
 				most = adds;
 			}
@@ -907,12 +925,37 @@ final class Bag {
 			}
 			// With Fortune III gravel gives flint every time.
 			float speed = stack.getDestroySpeed(state) + (lucky.test(state) && fortunate(stack) ? 100 : 0);
+			if (Mending.on() && (speed > 1 || needsTool || onlySilk)) {
+				speed = Mending.worth(stack, state, speed, onlySilk || silkTouch(stack) && whole(state));
+			}
 			if (speed > bestSpeed) {
 				best = i;
 				bestSpeed = speed;
 			}
 		}
 		return best;
+	}
+
+	/** The build still takes this block as it is, and something else would come out of it without Silk Touch. Not while blocks to climb with are short. */
+	private boolean whole(BlockState state) {
+		if (!Supply.SILK.containsKey(Terrain.id(state))) {
+			return false;
+		}
+		if (wholeAt != player.tickCount) {
+			wholeAt = player.tickCount;
+			whole.clear();
+		}
+		net.minecraft.world.item.Item item = state.getBlock().asItem();
+		return whole.computeIfAbsent(item, i -> reserve.applyAsInt(i) > count(s -> s.is(i)) && count(Bag::scaffold) >= keepScaffold);
+	}
+
+	/** Asked for again and again while it looks for a way, so it is only worked out once a tick. */
+	private final java.util.Map<net.minecraft.world.item.Item, Boolean> whole = new java.util.HashMap<>();
+	private int wholeAt = -1;
+
+	/** The slot of what it would fight with, or -1. */
+	int weaponSlot() {
+		return bestWeapon();
 	}
 
 	private void select(int slot) {

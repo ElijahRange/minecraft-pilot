@@ -25,10 +25,13 @@ final class Survival {
 	private final LocalPlayer player;
 	private final Bag bag;
 	private final Guard guard;
+	private final Mender mender;
 	private int eating;
 	private int resting;
 	private int restAgain;
 	private boolean fighting;
+	/** It was away to get something mended. */
+	private boolean mending;
 	/** The task had to wait, and the player may be somewhere else by now. */
 	private boolean interrupted;
 
@@ -47,6 +50,7 @@ final class Survival {
 		this.player = pilot.terrain.player;
 		this.bag = pilot.bag;
 		this.guard = new Guard(pilot);
+		this.mender = new Mender(pilot, guard);
 	}
 
 	/** Returns true while the task has to wait. */
@@ -60,6 +64,7 @@ final class Survival {
 			interrupted = true;
 			return true;
 		}
+		mender.save();
 		fighting = guard.tick();
 		if (fighting) {
 			caller = "a fight with " + guard.nearest();
@@ -71,6 +76,15 @@ final class Survival {
 		}
 		if (eat(longRunning) || longRunning && rest()) {
 			return true;
+		}
+		if (mender.tick(task)) {
+			mending = true;
+			return true;
+		}
+		if (mending) {
+			mending = false;
+			interrupted = false;
+			pilot.walker.again();
 		}
 		if (interrupted) {
 			interrupted = false;
@@ -139,7 +153,12 @@ final class Survival {
 
 	/** What it is doing instead of the task, or null. */
 	String status() {
-		return pilot.wings.aloft() ? "Up in the air to heal" : fleeing > 0 ? "Looking for open sky to get away" : resting > 0 ? "Standing still to heal" : null;
+		return pilot.wings.aloft() ? "Up in the air to heal" : fleeing > 0 ? "Looking for open sky to get away" : resting > 0 ? "Standing still to heal" : mender.status();
+	}
+
+	/** The job is over. */
+	void tidy() {
+		mender.tidy();
 	}
 
 	void avertEyes() {

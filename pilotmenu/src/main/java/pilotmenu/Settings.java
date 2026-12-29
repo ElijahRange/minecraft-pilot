@@ -45,6 +45,10 @@ final class Settings {
 	}
 
 	void row(Entry entry, int x, int y, int w) {
+		if (entry.form().endsWith("auto|on|off")) {
+			three(entry, x, y, w);
+			return;
+		}
 		boolean known = entry.known();
 		int h = ROW - 3;
 		Boolean on = known ? entry.state().get() : null;
@@ -70,6 +74,31 @@ final class Settings {
 		// The whole row works, so nobody has to aim.
 		ui.area(id, x, y, w, h, entry.title(), cut ? what : null, () -> flip(entry, on), null, null);
 		ui.toggle("switch:" + entry.id(), x + w - Ui.SWITCH_WIDTH - 6, y + 7, on, entry.side().color, entry.title(), null, () -> flip(entry, on));
+	}
+
+	/** For what the mod can also decide by itself. On automatic the line below says what it has decided. */
+	private void three(Entry entry, int x, int y, int w) {
+		boolean known = entry.known();
+		int h = ROW - 3;
+		Boolean on = known ? entry.state().get() : null;
+		String state = known ? Bots.mending() : null;
+		String set = state == null ? "" : state.split(" ")[0];
+		ui.round(x, y, w, h, Look.CARD);
+		ui.fill(x, y + 4, 2, h - 8, Look.alpha(entry.side().color, Boolean.TRUE.equals(on) ? 1 : 0.15f));
+		ui.item(entry.icon().getDefaultInstance(), x + 7, y + (h - 16) / 2, 1);
+		String[] names = {"auto", "on", "off"};
+		int each = 34;
+		int room = w - 34 - 3 * (each + 2);
+		String what = !known ? "The installed " + entry.side().title + " doesn't have this." : !set.equals("auto") ? entry.what()
+				: Boolean.TRUE.equals(on) ? "Automatic: on, you carry some" : "Automatic: off, you carry none";
+		ui.text(ui.fit(entry.title(), room), x + 28, y + 4, known ? Look.TEXT : Look.FAINT);
+		ui.text(ui.fit(what, room), x + 28, y + 15, known ? Look.SOFT : Look.FAINT);
+		ui.area("row:" + entry.id(), x, y, w, h, entry.title(), known ? entry.what() : what, null, null, null);
+		for (int i = 0; known && i < names.length; i++) {
+			String name = names[i];
+			ui.button(name + ":" + entry.id(), x + w - 4 - (names.length - i) * (each + 2), y + 5, each, 16, Words.title(name), !name.equals(set) ? Look.BUTTON : name.equals("off") ? Look.PLAIN : entry.side().color, true, null,
+					() -> screen.run(entry.form().replace("auto|on|off", name)));
+		}
 	}
 
 	/** For a switch that doesn't say how it is set: two buttons instead. */

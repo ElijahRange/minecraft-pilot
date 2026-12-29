@@ -170,6 +170,11 @@ final class Bots {
 		return ask(project(), name) instanceof Boolean on ? on : null;
 	}
 
+	/** The builder's setting for tools with Mending and what comes of it, such as "auto on", or null for one that doesn't know it. */
+	static String mending() {
+		return kept("mending", FRESH, () -> ask("schematicpilot.Mending", "state", Minecraft.getInstance())) instanceof String state ? state : null;
+	}
+
 	static Boolean endFly() {
 		return look(memory(), "fly") instanceof Boolean on ? on : null;
 	}

@@ -53,6 +53,7 @@ public class SchematicPilotClient implements ClientModInitializer {
 			"/builder seed <number> - the seed of this world. With an elytra I then fly to wherever the land has what the build takes",
 			"/builder workshop <on|off> - on a wide site, make what I can out of the things in the chests before I build, or a few at a time meanwhile",
 			"/builder water <on|off> - whether I pour the water of the build, or leave that to you",
+			"/builder mending <auto|on|off> - spare tools with Mending and repair them with experience from monsters. On auto I do that as long as I carry such tools",
 			"/builder cheat - what I do that no player could, and which of it is on",
 			"/builder cheat <name|all> <on|off> - switch one of them",
 			"/builder blacklist, /builder blacklist add <item>, remove <item> - what I never fetch or make, because you bring it",
@@ -176,6 +177,7 @@ public class SchematicPilotClient implements ClientModInitializer {
 				.then(blacklist())
 				.then(literal("workshop").then(simple("on", idle((mc, project) -> workshop(mc, project, true)))).then(simple("off", idle((mc, project) -> workshop(mc, project, false)))))
 				.then(literal("water").then(simple("on", idle((mc, project) -> water(mc, project, true)))).then(simple("off", idle((mc, project) -> water(mc, project, false)))))
+				.then(mending())
 				.then(cheat())
 				.then(chest())
 				.then(literal("helper").then(simple("on", (mc, project) -> helper(mc, project, true))).then(simple("off", (mc, project) -> helper(mc, project, false))))
@@ -266,8 +268,31 @@ public class SchematicPilotClient implements ClientModInitializer {
 	private static void helper(Minecraft mc, Project project, boolean on) {
 		Helper.turn(mc, project, on);
 		project.save(mc);
-		Pilot.say(mc, on ? "I write what happens to logs/schematicpilot.log and take orders from config/schematicpilot-helper.txt: status, start, stop, skip, retry, down, boxes, fast, stock, workshop and cheat. Nothing else."
+		Pilot.say(mc, on ? "I write what happens to logs/schematicpilot.log and take orders from config/schematicpilot-helper.txt: status, start, stop, skip, retry, down, boxes, fast, stock, workshop, mending and cheat. Nothing else."
 				: "I write no log of my own and take no orders from a file.");
+	}
+
+	/** Looked at in every tick, so it can be changed in the middle of a build. */
+	private static LiteralArgumentBuilder<FabricClientCommandSource> mending() {
+		LiteralArgumentBuilder<FabricClientCommandSource> mending = simple("mending", (mc, project) -> Pilot.say(mc, mending(mc, project)));
+		for (Mending.Mode mode : Mending.Mode.values()) {
+			mending.then(simple(mode.id(), (mc, project) -> {
+				project.mending(mode);
+				project.save(mc);
+				Pilot.say(mc, mending(mc, project));
+			}));
+		}
+		return mending;
+	}
+
+	private static String mending(Minecraft mc, Project project) {
+		String does = "I spare what has Mending, and when it gets low I repair it with experience from hostile monsters nearby.";
+		boolean carried = Mending.decides(mc.player, Mending.Mode.AUTO);
+		return switch (project.mending()) {
+			case AUTO -> "Mending tools is on automatic, and right now that means " + (carried ? "on: you carry tools with Mending. " + does : "off: I see no tool with Mending in your bag.");
+			case ON -> "Mending tools is on. " + does;
+			case OFF -> "Mending tools is off. I treat tools with Mending like all others.";
+		};
 	}
 
 	private static LiteralArgumentBuilder<FabricClientCommandSource> cheat() {

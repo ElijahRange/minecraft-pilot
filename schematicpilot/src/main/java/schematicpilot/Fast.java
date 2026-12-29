@@ -181,7 +181,8 @@ final class Fast {
 			return false;
 		}
 		shooing = player.tickCount;
-		if (bat.isResting() && player.tickCount - hitAt >= HIT_AGAIN) {
+		// With mending tools on it hits nothing but monsters, and waits until the bat has had enough of the company.
+		if (!Mending.on() && bat.isResting() && player.tickCount - hitAt >= HIT_AGAIN) {
 			hitAt = player.tickCount;
 			mc.gameMode.attack(player, bat);
 			Pilot.debug("shoos a bat away from " + cell.toShortString());

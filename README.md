@@ -72,12 +72,25 @@ For clearing chunks, put a bed and a chest with spare pickaxes beside the pit. W
 | `/builder seed <number>` | Tells it the world seed. With an elytra it then flies to wherever the land has what the build takes |
 | `/builder blacklist [add\|remove <item>]` | What it never fetches or makes, because you bring it |
 | `/builder boxes`, `fast`, `stock`, `workshop`, `water` `<on\|off>` | How it works |
+| `/builder mending [auto\|on\|off]` | Whether it looks after tools with Mending, see below |
 | `/builder cheat [<name> on\|off]` | Lists the cheats, or switches one |
 | `/builder status`, `/builder help` | |
 
 It gets most blocks of the Overworld and the Nether by itself. You bring wool, leather and ink, whatever comes from the End, from a boss or from an ocean monument, honey, candles, froglights and blaze rods. When something is missing, it builds the rest and says what to put into a chest. Entities such as paintings, item frames and minecarts are left to you.
 
 Give it food, armour, a sword and good tools. An elytra and a few empty shulker boxes save the most time.
+
+### Tools with Mending
+
+With `auto`, which is the default, this is on whenever you carry a tool with Mending. Then the builder
+
+- never uses such a tool up, throws it away or puts it into a chest. It keeps about a twentieth of the uses in reserve, and takes off armour that is about to break,
+- takes the pickaxe with Silk Touch only where the block itself is needed, and the one with Fortune where that gives more,
+- goes after monsters nearby when something is below a quarter, up to 40 blocks away, and holds the most worn thing in the other hand so that the experience mends it. Then it goes back to work. When there are no monsters it just goes on working.
+
+It only goes after zombies, husks, skeletons, strays, bogged, parched and angry spiders that walk about freely. It leaves alone everything with a name, on a lead, in a boat, in a minecart, in a pen or near a spawner or hopper, and all animals, villagers and golems. It does not hit monsters of that kind back either when they attack: it goes out of their way, and when one keeps coming it tells you and works on. A sword is not used while somebody else stands beside the monster.
+
+With `off` it treats those tools like all others. The same switch is in Pilot Menu as "Mending tools".
 
 ## Build it yourself
 

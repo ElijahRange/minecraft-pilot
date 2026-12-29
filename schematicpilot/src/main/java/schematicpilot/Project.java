@@ -48,6 +48,8 @@ final class Project {
 		boolean bitByBit;
 		/** Pours the water of the build. Otherwise that is left to the player. */
 		boolean pours;
+		/** How it treats tools with Mending, see there. Not there means that the bag decides, as in files from before 0.5.0. */
+		String mending;
 		/** Writes a log for someone outside the game and takes orders from a file, with the number of the last one. */
 		boolean helper;
 		int helperDone;
@@ -537,6 +539,14 @@ final class Project {
 
 	void stock(boolean on) {
 		saved.bitByBit = !on;
+	}
+
+	Mending.Mode mending() {
+		return Mending.Mode.of(saved.mending);
+	}
+
+	void mending(Mending.Mode mode) {
+		saved.mending = mode == Mending.Mode.AUTO ? null : mode.id();
 	}
 
 	private static final String WORKSHOP = "workshop";

@@ -109,6 +109,9 @@ final class Entries {
 					"Off: only what the next layers take.", () -> Bots.plan("stock")),
 			toggle(Side.BUILDER, Page.BUILDER_SETTINGS, "Craft ahead", Items.CRAFTING_TABLE, "builder workshop on|off",
 					"On a wide site it makes all it can from the chests before it builds.", () -> Bots.plan("workshop")),
+			// New in SchematicPilot 0.5.0.
+			toggle(Side.BUILDER, Page.BUILDER_SETTINGS, "Mending tools", Items.EXPERIENCE_BOTTLE, "builder mending auto|on|off",
+					"Spares what has Mending and repairs it by fighting monsters nearby. Never named, penned or peaceful ones.", () -> Bots.mending() == null ? null : Bots.mending().endsWith(" on")),
 			toggle(Side.BUILDER, Page.BUILDER_SETTINGS, "Pour the water", Items.WATER_BUCKET, "builder water on|off",
 					"Off: it leaves the water of the build to you.", () -> Bots.plan("water")),
 			toggle(Side.BUILDER, Page.BUILDER_SETTINGS, "Let Claude help", Items.WRITABLE_BOOK, "builder helper on|off",
@@ -133,6 +136,7 @@ final class Entries {
 		same.put("pilot fastbreak", "its switch shows whether it is on");
 		same.put("pilot afk", "its switch shows whether it is on");
 		same.put("pilot chunks <wide> <deep>", "the map on Dig out, with its buttons for 2 x 2 and 3 x 3");
+		same.put("builder mending", "its buttons show how it is set");
 		same.put("builder list", "the page Schematics");
 		same.put("builder resume", "the same as start");
 		same.put("builder cheat all on", "the button on the settings page");

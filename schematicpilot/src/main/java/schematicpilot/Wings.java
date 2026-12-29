@@ -1063,6 +1063,10 @@ final class Wings {
 			dress();
 			return;
 		}
+		if (Mending.on()) {
+			// Then that is up to Mender, for this one like for everything else.
+			return;
+		}
 		int slot = best(Wings::mendable);
 		if (slot >= 0 && slot != OTHER_HAND && player.getOffhandItem().isEmpty() && !Slots.asking(player, bag.answer())) {
 			clicked = player.tickCount;

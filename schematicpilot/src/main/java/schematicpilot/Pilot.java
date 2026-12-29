@@ -96,11 +96,17 @@ final class Pilot {
 	private static Tricks landing;
 	/** The same for one that ended in flight. */
 	private static Wings descent;
+	/** Its job, for what is still to be put back once it is down. */
+	private static Pilot aground;
 
 	/** Sees the last flight through. Returns true as long as the player is up there. */
 	private static boolean descends() {
 		if (descent != null && !descent.comeDown()) {
 			descent = null;
+			if (aground != null) {
+				aground.survival.tidy();
+				aground = null;
+			}
 		}
 		if (landing != null) {
 			landing.airborne = descent != null;
@@ -114,7 +120,9 @@ final class Pilot {
 			wings.release();
 		}
 		descent = wings.busy() ? wings : null;
+		aground = descent == null ? null : this;
 		if (descent == null && player == mc.player) {
+			survival.tidy();
 			wings.tidy();
 		}
 	}
@@ -122,6 +130,7 @@ final class Pilot {
 	Pilot(Minecraft mc) {
 		this.mc = mc;
 		this.player = mc.player;
+		Mending.look(player, Project.current(mc).mending());
 		this.terrain = new Terrain(mc.level, player);
 		this.tricks = new Tricks(mc, Project.current(mc).tricks(), landing);
 		terrain.soft = tricks.on(Tricks.Kind.FALL);
@@ -574,6 +583,7 @@ final class Pilot {
 			sign.onClose();
 			return;
 		}
+		Mending.look(player, Project.current(mc).mending());
 		windows();
 		terrain.comeBack();
 		buried.watch();
@@ -700,7 +710,7 @@ final class Pilot {
 	}
 
 	/** The work is done and it is night. Until the morning it stays here and fights whatever comes, or nobody would. */
-	private boolean watching;
+	boolean watching;
 
 	private void watch() {
 		close();

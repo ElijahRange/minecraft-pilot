@@ -316,6 +316,14 @@ final class Helper {
 				}
 				yield change(mc, project, build, words[0].equals("boxes") ? () -> project.boxes(to) : words[0].equals("stock") ? () -> project.stock(to) : words[0].equals("workshop") ? () -> project.workshop(to) : () -> project.fast(to));
 			}
+			case "mending 2" -> {
+				if (java.util.Arrays.stream(Mending.Mode.values()).noneMatch(m -> m.id().equals(words[1]))) {
+					yield "refused: auto, on or off";
+				}
+				project.mending(Mending.Mode.of(words[1]));
+				project.save(mc);
+				yield "done, now it is " + Mending.state(mc);
+			}
 			case "cheat 3" -> {
 				Boolean to = toggle(words[2]);
 				Tricks.Kind kind = java.util.Arrays.stream(Tricks.Kind.values()).filter(k -> k.id().equals(words[1])).findFirst().orElse(null);
@@ -324,7 +332,7 @@ final class Helper {
 				}
 				yield change(mc, project, build, () -> project.trick(kind, to));
 			}
-			default -> "refused: I only take status, start, stop, skip <block>, retry, down, boxes, fast, stock, workshop and cheat <name> with on or off";
+			default -> "refused: I only take status, start, stop, skip <block>, retry, down, boxes, fast, stock, workshop and cheat <name> with on or off, and mending with auto, on or off";
 		};
 	}
 

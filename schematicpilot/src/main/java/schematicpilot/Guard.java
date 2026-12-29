@@ -79,9 +79,15 @@ final class Guard {
 	private final Controls controls;
 	private final Predicate<BlockPos> site;
 	private final Tricks tricks;
+	/** Who belongs to somebody. */
+	final Prey prey;
 	/** Monsters that turned out to be out of reach, and until when to leave them. */
 	private final Map<Integer, Integer> ignored = new HashMap<>();
 	private final Set<Integer> glimpsed = new java.util.HashSet<>();
+	/** How often it has gone out of the way of one that it does not hit, and whom it has complained about. */
+	private static final int MAX_FLIGHTS = 2;
+	private final Map<Integer, Integer> flights = new HashMap<>();
+	private final Set<Integer> told = new java.util.HashSet<>();
 	private boolean engaged;
 	private int glimpses;
 	private int glimpseAt;
@@ -111,6 +117,7 @@ final class Guard {
 	Guard(Pilot pilot) {
 		this.mc = pilot.mc;
 		this.tricks = pilot.tricks;
+		this.prey = new Prey(pilot.terrain, p -> pilot.site.test(p));
 		this.terrain = pilot.terrain;
 		this.player = terrain.player;
 		this.bag = pilot.bag;
@@ -144,6 +151,9 @@ final class Guard {
 		}
 		List<LivingEntity> seen = foes();
 		LivingEntity foe = pick(seen);
+		if (foe == null && leave()) {
+			return true;
+		}
 		if (foe == null) {
 			endChase();
 			running = false;
@@ -252,6 +262,10 @@ final class Guard {
 	}
 
 	private boolean hostile(LivingEntity e) {
+		if (Mending.on() && prey.kept(e)) {
+			// Not even when it hits first. The player goes out of its way instead.
+			return false;
+		}
 		if (e.hasCustomName()) {
 			// Somebody keeps this one.
 			return alert > 0 && attacker() == e;
@@ -308,7 +322,7 @@ final class Guard {
 		boolean charged = player.getAttackStrengthScale(0.5f) >= 0.95f;
 		if (tricks.on(Tricks.Kind.AURA) && ready && charged) {
 			// The server does not ask where the player looks. The weakest goes first, so that there are fewer of them soon.
-			foes().stream().filter(e -> gap(e) <= LONG_REACH && (alert > 0 || e instanceof Creeper || !sweeps(e))).min(Comparator.comparingDouble(LivingEntity::getHealth)).ifPresent(e -> {
+			foes().stream().filter(e -> gap(e) <= LONG_REACH && (!sweeps(e) || !Mending.on() && (alert > 0 || e instanceof Creeper))).min(Comparator.comparingDouble(LivingEntity::getHealth)).ifPresent(e -> {
 				mc.gameMode.attack(player, e);
 				if (e.getId() != hitId || e.getHealth() < hitHealth) {
 					waiting = 0;
@@ -319,7 +333,7 @@ final class Guard {
 			});
 		} else if (ready && charged) {
 			// Never through a pet or a villager that stands in between.
-			if (aimed && gap <= reach() && inFront(player, player.entityInteractionRange()) == foe
+			if (aimed && gap <= reach() && !(Mending.on() && sweeps(foe)) && inFront(player, player.entityInteractionRange()) == foe
 					&& terrain.clip(player.getEyePosition(), foe.getBoundingBox().getCenter()) == null) {
 				KeyMapping.click(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack));
 				waiting = 0;
@@ -336,6 +350,11 @@ final class Guard {
 
 	/** Somebody who is no enemy stands right beside this one. */
 	private boolean beside(LivingEntity target) {
+		if (Mending.on()) {
+			// With some to spare, because by the time the blow lands they have moved on.
+			return !terrain.level.getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(2, 1, 2),
+					e -> e != player && e != target && e.isAlive() && !(e instanceof Enemy && hostile(e))).isEmpty();
+		}
 		return terrain.level.getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(1, 0.25, 1),
 				e -> e != player && e != target && e.isAlive() && !player.isAlliedTo(e) && e.distanceToSqr(player) < 9 && !(e instanceof Enemy && hostile(e))).size() > 0;
 	}
@@ -411,6 +430,31 @@ final class Guard {
 			return true;
 		}
 		return player.getHealth() <= (seen.stream().filter(e -> gap(e) < FLEE_FROM).count() >= MANY ? TIRED : WEAK);
+	}
+
+	/**
+	 * Away from one that does harm but belongs to somebody. That one may well come along, and going away from it for ever would be the end
+	 * of all work. So after a few times it puts up with the blows, as long as it is not badly hurt.
+	 */
+	private boolean leave() {
+		if (!Mending.on() || alert == 0 || !(attacker() instanceof LivingEntity e) || !(e instanceof Enemy) || !e.isAlive() || e.distanceTo(player) >= CHASE || !prey.kept(e)) {
+			return false;
+		}
+		int times = flights.getOrDefault(e.getId(), 0);
+		if (!running && times >= MAX_FLIGHTS) {
+			if (told.add(e.getId())) {
+				Pilot.trouble(mc, "A " + name(e).replace('_', ' ') + " with a name, or out of a pen, keeps attacking me. I do not hit it, because it seems to belong to somebody. Please lead it away or shut it in.");
+			}
+			if (player.getHealth() > TIRED) {
+				return false;
+			}
+		}
+		boolean before = running;
+		boolean away = flee(List.of(e));
+		if (!before && running) {
+			flights.put(e.getId(), times + 1);
+		}
+		return away;
 	}
 
 	private boolean flee(List<LivingEntity> from) {
