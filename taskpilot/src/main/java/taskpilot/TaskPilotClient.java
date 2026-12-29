@@ -5,6 +5,8 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -27,6 +29,7 @@ public class TaskPilotClient implements ClientModInitializer {
 	private static final String[] HELP = {
 			"/pilot wood [logs] - chop trees and replant them. Packs the logs into the shulker boxes you carry",
 			"/pilot calcite [count] - dig out the calcite around you, best in an ice cave, and pack it into the shulker boxes you carry. Without a count until all is full",
+			"/pilot obsidian [count] - dig the obsidian pillars on the End's main island and pack the obsidian into the shulker boxes you carry. Without a count it goes on until everything is full",
 			"/pilot sand [count] - dig sand in a desert and pack it into the shulker boxes you carry. Without a count it goes on until everything is full",
 			"/pilot farm [width] [length] [crop] - build a farm around you (3 to 9 wide)",
 			"/pilot mine <ore> [count] - dig down and mine an ore",
@@ -42,6 +45,7 @@ public class TaskPilotClient implements ClientModInitializer {
 			"/pilot status, /pilot stop - check or stop the task",
 			"/pilot pack on or off - pack what is dug into the shulker boxes you carry. Clearing chunks also takes boxes from the chests by the bed, and empties the full ones into them",
 			"/pilot fastbreak on or off - dig faster when you mine by hand. The N key switches it too",
+			"/pilot afk on or off - stay online when you are idle: a quick sneak on the spot every four minutes, so that a Realm doesn't throw you out",
 			"/pilot cheat - see the cheats it uses. /pilot cheat <name> on or off switches one",
 	};
 
@@ -64,6 +68,7 @@ public class TaskPilotClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
 			ByHand.end();
 			Pilot.afterTick(mc);
+			Awake.tick(mc);
 		});
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(commands()));
 	}
@@ -94,6 +99,10 @@ public class TaskPilotClient implements ClientModInitializer {
 						.executes(c -> run(c, p -> new SandTask(p, SandTask.ALL)))
 						.then(argument("count", IntegerArgumentType.integer(1, MAX_LOGS))
 								.executes(c -> run(c, p -> new SandTask(p, number(c, "count"))))))
+				.then(literal("obsidian")
+						.executes(c -> run(c, p -> new ObsidianTask(p, Integer.MAX_VALUE)))
+						.then(argument("count", IntegerArgumentType.integer(1, MAX_LOGS))
+								.executes(c -> run(c, p -> new ObsidianTask(p, number(c, "count"))))))
 				.then(literal("up").executes(c -> run(c, SurfaceTask::new)))
 				.then(literal("surface").executes(c -> run(c, SurfaceTask::new)))
 				.then(literal("chunk")
@@ -115,7 +124,8 @@ public class TaskPilotClient implements ClientModInitializer {
 										.executes(c -> run(c, p -> area(c, p, null)))
 										.then(argument("lowest", IntegerArgumentType.integer(-2032, 2031))
 												.executes(c -> run(c, p -> area(c, p, number(c, "lowest")))))))))))
-				.then(fastBreak())
+				.then(choice("fastbreak", ByHand::text, ByHand::choose))
+				.then(choice("afk", Awake::text, Awake::choose))
 				.then(pack())
 				.then(EndCommand.tree())
 				.then(cheat())
@@ -138,19 +148,20 @@ public class TaskPilotClient implements ClientModInitializer {
 										.then(literal("xray").executes(c -> mine(c, number(c, "count"), true))))));
 	}
 
-	private static LiteralArgumentBuilder<FabricClientCommandSource> fastBreak() {
-		LiteralArgumentBuilder<FabricClientCommandSource> fast = literal("fastbreak").executes(c -> {
-			c.getSource().sendFeedback(Component.literal("[TaskPilot] " + ByHand.text() + "."));
+	/** Something that is on or off and counts at once. */
+	private static LiteralArgumentBuilder<FabricClientCommandSource> choice(String name, Supplier<String> text, Predicate<Boolean> choose) {
+		LiteralArgumentBuilder<FabricClientCommandSource> choice = literal(name).executes(c -> {
+			c.getSource().sendFeedback(Component.literal("[TaskPilot] " + text.get() + "."));
 			return 1;
 		});
 		for (boolean on : new boolean[] {true, false}) {
-			fast.then(literal(on ? "on" : "off").executes(c -> {
-				boolean saved = ByHand.choose(on);
-				c.getSource().sendFeedback(Component.literal("[TaskPilot] " + ByHand.text() + (saved ? "." : ", but I couldn't save that. The game log says why.")));
+			choice.then(literal(on ? "on" : "off").executes(c -> {
+				boolean saved = choose.test(on);
+				c.getSource().sendFeedback(Component.literal("[TaskPilot] " + text.get() + (saved ? "." : ", but I couldn't save that. The game log says why.")));
 				return 1;
 			}));
 		}
-		return fast;
+		return choice;
 	}
 
 	private static LiteralArgumentBuilder<FabricClientCommandSource> pack() {

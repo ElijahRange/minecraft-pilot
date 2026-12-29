@@ -40,7 +40,7 @@ final class Tricks {
 		REACH("digs, places and hits animals from a little further away"),
 		LAVA("shoots up out of lava and water"),
 		WATER("walks on water instead of swimming in it"),
-		FLY("flies out of the pit to the chests and back with the elytra it finds in your inventory, for /pilot chunk, chunks and area. /pilot end has a switch of its own: /pilot end fly");
+		FLY("flies out of the pit to the chests and back with the elytra it finds in your inventory, for /pilot chunk, chunks and area, and to the pillars for /pilot obsidian. /pilot end has a switch of its own: /pilot end fly");
 
 		final String does;
 
