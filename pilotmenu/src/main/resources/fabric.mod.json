@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "pilotmenu",
+	"version": "${version}",
+	"name": "Pilot Menu",
+	"description": "A menu to click through for TaskPilot and SchematicPilot. Press V in the game.",
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"pilotmenu.PilotMenuClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
