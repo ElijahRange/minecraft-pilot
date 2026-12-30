@@ -136,6 +136,8 @@ final class RepairTask extends Task {
 			over("Done: " + (order.alone ? "that will do. " : "everything with Mending is repaired. ") + list(true));
 		} else if (mender.late()) {
 			over("That is as long as I hunt in one go. " + left());
+		} else if (mender.pestered()) {
+			over("A monster with a name, or out of a pen, keeps attacking me. I do not hit those, and it wears my armour down as fast as I can mend it. Lead it away or shut it in, then I can go on. " + left());
 		} else if (terrain.level.getDifficulty() == Difficulty.PEACEFUL) {
 			over("There are no hostile monsters any more on this difficulty. " + left());
 		} else if (!Mender.fed(terrain.player, bag)) {

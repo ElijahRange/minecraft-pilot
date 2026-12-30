@@ -81,6 +81,9 @@ final class Guard {
 	private final Tricks tricks;
 	/** It goes looking for monsters by itself right now, see Mender. */
 	boolean hunting;
+	/** Blows from somebody it does not hit back. */
+	int pestered;
+	private int hurtBefore;
 	/** Who belongs to somebody. */
 	final Prey prey;
 	/** Monsters that turned out to be out of reach, and until when to leave them. */
@@ -137,6 +140,11 @@ final class Guard {
 			ignored.values().removeIf(until -> until < clock);
 		}
 		alert = player.hurtTime > 0 && attacker() != null ? ALERT_TICKS : Math.max(0, alert - 1);
+		boolean fresh = player.hurtTime > hurtBefore;
+		hurtBefore = player.hurtTime;
+		if (fresh && attacker() instanceof LivingEntity e && e instanceof Enemy && prey.kept(e)) {
+			pestered++;
+		}
 		rest = Math.max(0, rest - 1);
 		tired = Math.max(0, tired - 1);
 		if (escape()) {

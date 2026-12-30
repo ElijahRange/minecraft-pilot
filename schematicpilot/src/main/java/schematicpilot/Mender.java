@@ -52,6 +52,9 @@ final class Mender {
 		final boolean alone;
 		private BlockPos home;
 		private int since = -1;
+		/** At the last look: how often it had been hit by somebody it must not hit, and what was missing then. */
+		private int pests;
+		private int then;
 		private int first;
 
 		private Order(Predicate<ItemStack> wanted, double enough, java.util.function.BooleanSupplier met, int limit, boolean alone) {
@@ -219,6 +222,9 @@ final class Mender {
 			next.home = terrain.feet();
 			next.since = player.tickCount;
 			next.first = Math.max(1, next.missing(player));
+			next.pests = guard.pestered;
+			next.then = next.first;
+			pestered = false;
 		} else {
 			drop();
 		}
@@ -230,6 +236,21 @@ final class Mender {
 
 	boolean late() {
 		return order != null && player.tickCount - order.since > order.limit;
+	}
+
+	private static final int BLOWS = 20;
+	private static final int GAIN = 60;
+	private boolean pestered;
+
+	/** One with a name keeps hitting it and wears the armour down as fast as it mends. */
+	boolean pestered() {
+		if (order != null && guard.pestered - order.pests >= BLOWS) {
+			int now = order.missing(player);
+			pestered |= order.then - now < GAIN;
+			order.pests = guard.pestered;
+			order.then = now;
+		}
+		return order != null && pestered;
 	}
 
 	/** How much of the order is done, from 0 to 1. */
@@ -666,7 +687,7 @@ final class Mender {
 
 	/** With an order: goes for the next monster when it is fit for that, and otherwise back to where it began. */
 	private boolean carryOut(int now) {
-		if (now % 10 != 0 || now < again || met() || late() || !player.onGround() || pilot.wings.busy()) {
+		if (now % 10 != 0 || now < again || met() || late() || pestered() || !player.onGround() || pilot.wings.busy()) {
 			return false;
 		}
 		anchor = order.home;
@@ -744,7 +765,7 @@ final class Mender {
 
 	private boolean hunt(int now) {
 		ItemStack worst = worst();
-		if (order != null && (met() || late())) {
+		if (order != null && (met() || late() || pestered())) {
 			// The task has the word on that.
 			return orbs().isEmpty() && end(now, null) || gather(now) || end(now, null);
 		}
