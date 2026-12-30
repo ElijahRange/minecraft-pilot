@@ -83,6 +83,8 @@ final class Guard {
 	boolean hunting;
 	/** Blows from somebody it does not hit back. */
 	int pestered;
+	/** Who that was, for the player to read. */
+	String pest = "";
 	private int hurtBefore;
 	/** Who belongs to somebody. */
 	final Prey prey;
@@ -100,6 +102,7 @@ final class Guard {
 	private int clock;
 	private int alert;
 	private int careful;
+	private int strict;
 	private int chasing;
 	private int waiting;
 	private int rest;
@@ -142,8 +145,9 @@ final class Guard {
 		alert = player.hurtTime > 0 && attacker() != null ? ALERT_TICKS : Math.max(0, alert - 1);
 		boolean fresh = player.hurtTime > hurtBefore;
 		hurtBefore = player.hurtTime;
-		if (fresh && attacker() instanceof LivingEntity e && e instanceof Enemy && prey.kept(e)) {
+		if (fresh && attacker() instanceof LivingEntity e && spared(e)) {
 			pestered++;
+			pest = pest(e);
 		}
 		rest = Math.max(0, rest - 1);
 		tired = Math.max(0, tired - 1);
@@ -276,7 +280,19 @@ final class Guard {
 		return source == null ? null : source.getEntity();
 	}
 
+	/** Never hit, not even when it hits first. The player goes out of its way instead. */
+	private boolean spared(LivingEntity e) {
+		return Prey.healable(e) || Mending.on() && e instanceof Enemy && prey.kept(e);
+	}
+
+	private static String pest(LivingEntity e) {
+		return Prey.healable(e) ? "A zombie villager" : "A " + name(e).replace('_', ' ') + " with a name, or out of a pen,";
+	}
+
 	private boolean hostile(LivingEntity e) {
+		if (Prey.healable(e)) {
+			return false;
+		}
 		if (hunting && !(e instanceof Creeper) && prey.farmed(e) && !(alert > 0 && attacker() == e)) {
 			// The hunt goes past somebody's farm. Those in there are not touched, unless one of them begins.
 			return false;
@@ -336,12 +352,15 @@ final class Guard {
 			// For a while, or somebody walking about would have it change weapons all the time.
 			careful = clock + CAREFUL;
 		}
-		boolean ready = bag.wield(careful > clock);
+		if (foes().stream().anyMatch(e -> gap(e) <= LONG_REACH && Prey.healableBeside(e))) {
+			strict = clock + CAREFUL;
+		}
+		boolean ready = bag.wield(careful > clock, Mending.on() || strict > clock);
 		boolean aimed = Controls.lookAt(player, foe.getBoundingBox().getCenter());
 		boolean charged = player.getAttackStrengthScale(0.5f) >= 0.95f;
 		if (tricks.on(Tricks.Kind.AURA) && ready && charged) {
 			// The server does not ask where the player looks. The weakest goes first, so that there are fewer of them soon.
-			foes().stream().filter(e -> gap(e) <= LONG_REACH && (!sweeps(e) || !Mending.on() && (alert > 0 || e instanceof Creeper))).min(Comparator.comparingDouble(LivingEntity::getHealth)).ifPresent(e -> {
+			foes().stream().filter(e -> gap(e) <= LONG_REACH && (!sweeps(e) || !Mending.on() && !Prey.healableBeside(e) && (alert > 0 || e instanceof Creeper))).min(Comparator.comparingDouble(LivingEntity::getHealth)).ifPresent(e -> {
 				mc.gameMode.attack(player, e);
 				if (e.getId() != hitId || e.getHealth() < hitHealth) {
 					waiting = 0;
@@ -352,7 +371,7 @@ final class Guard {
 			});
 		} else if (ready && charged) {
 			// Never through a pet or a villager that stands in between.
-			if (aimed && gap <= reach() && !(Mending.on() && sweeps(foe)) && inFront(player, player.entityInteractionRange()) == foe
+			if (aimed && gap <= reach() && !(sweeps(foe) && (Mending.on() || Prey.healableBeside(foe))) && inFront(player, player.entityInteractionRange()) == foe
 					&& terrain.clip(player.getEyePosition(), foe.getBoundingBox().getCenter()) == null) {
 				KeyMapping.click(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack));
 				waiting = 0;
@@ -369,6 +388,9 @@ final class Guard {
 
 	/** Somebody who is no enemy stands right beside this one. */
 	private boolean beside(LivingEntity target) {
+		if (Prey.healableBeside(target)) {
+			return true;
+		}
 		if (Mending.on()) {
 			// With some to spare, because by the time the blow lands they have moved on.
 			return !terrain.level.getEntitiesOfClass(LivingEntity.class, target.getBoundingBox().inflate(2, 1, 2),
@@ -456,20 +478,21 @@ final class Guard {
 	 * of all work. So after a few times it puts up with the blows, as long as it is not badly hurt.
 	 */
 	private boolean leave() {
-		if (!Mending.on() || alert == 0 || !(attacker() instanceof LivingEntity e) || !(e instanceof Enemy) || !e.isAlive() || e.distanceTo(player) >= CHASE || !prey.kept(e)) {
+		if (alert == 0 || !(attacker() instanceof LivingEntity e) || !e.isAlive() || e.distanceTo(player) >= CHASE || !spared(e)) {
 			return false;
 		}
 		int times = flights.getOrDefault(e.getId(), 0);
 		if (!running && times >= MAX_FLIGHTS) {
 			if (told.add(e.getId())) {
-				Pilot.trouble(mc, "A " + name(e).replace('_', ' ') + " with a name, or out of a pen, keeps attacking me. I do not hit it, because it seems to belong to somebody. Please lead it away or shut it in.");
+				Pilot.trouble(mc, pest(e) + " keeps attacking me. I do not hit it, because " + (Prey.healable(e) ? "it can be healed" : "it seems to belong to somebody") + ". Please lead it away or shut it in.");
 			}
 			if (player.getHealth() > TIRED) {
 				return false;
 			}
 		}
 		boolean before = running;
-		boolean away = flee(List.of(e));
+		// The one that did it first, and away from the others of its kind as well.
+		boolean away = flee(java.util.stream.Stream.concat(java.util.stream.Stream.of(e), near(FLEE_FROM).stream().filter(o -> o != e && Prey.healable(o))).toList());
 		if (!before && running) {
 			flights.put(e.getId(), times + 1);
 		}

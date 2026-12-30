@@ -92,6 +92,8 @@ With `auto`, which is the default, this is on whenever you carry a tool or an el
 
 It only goes after zombies, husks, skeletons, strays, bogged, parched and angry spiders that walk about freely. It leaves alone everything with a name, on a lead, in a boat, in a minecart, in a pen or near a spawner or hopper, and all animals, villagers and golems. It does not hit monsters of that kind back either when they attack: it goes out of their way, and when one keeps coming it tells you and works on. A sword is not used while somebody else stands beside the monster.
 
+**Zombie villagers are never hit**, with or without a name, whatever the setting is: not on a hunt, not in defence, and not by a sword that is meant for the monster beside them. They can be healed. When one attacks, the builder gets out of its way and tells you.
+
 **Repairing everything.** `/builder repair`, or "Repair my gear" on the builder's settings page in Pilot Menu, repairs all you have with Mending until it is nearly full (95 percent). It needs no build. `J` ends it. A build does the same by itself, with `auto` or `on`, for the elytra before a flight that it is too worn for, and for a pickaxe or shovel that it can't go on without.
 
 - The most worn tool goes into the other hand, one after the other. Armour mends while it is worn. While it is safe, the elytra is worn in place of the chestplate. When health drops or a third monster comes close, the chestplate goes on again. Several things at a time are not faster: the experience is shared out between them.
