@@ -113,10 +113,13 @@ final class Abroad {
 		return true;
 	}
 
-	/** It can go and get things right now. */
+	/** It can go and get things right now, or as soon as the elytra is mended. */
 	boolean ready() {
-		return looked() && survey != null && pilot.terrain.flies.getAsBoolean();
+		return looked() && survey != null && (pilot.terrain.flies.getAsBoolean() || mends && pilot.wings.mendable());
 	}
+
+	/** Somebody sees to it that a worn elytra is mended before a trip. */
+	boolean mends;
 
 	private boolean spent(String item, BlockPos pos) {
 		return empty.getOrDefault(item, List.of()).stream().anyMatch(p -> Math.hypot(p.getX() - pos.getX(), p.getZ() - pos.getZ()) < EMPTY);

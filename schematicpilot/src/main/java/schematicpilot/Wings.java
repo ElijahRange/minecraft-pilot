@@ -312,6 +312,11 @@ final class Wings {
 		return lasts(blocks, s -> elytra(s) && Mending.mends(s) ? Math.max(uses(s), (int) (MENDED * s.getMaxDamage()) - LAST_USES) : uses(s));
 	}
 
+	/** Too worn to set out, but not once it is mended. */
+	boolean mendable() {
+		return on && Mending.on() && refused < REFUSALS && uses() <= KEPT && wouldLast(0);
+	}
+
 	/** Nearly full, as far as a repair goes. */
 	static final double MENDED = 0.95;
 

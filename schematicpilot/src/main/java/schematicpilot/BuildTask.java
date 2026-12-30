@@ -301,8 +301,12 @@ final class BuildTask extends Task {
 				&& p.getX() <= plan.far().getX() + 1 && p.getY() <= plan.far().getY() + 1 && p.getZ() <= plan.far().getZ() + 1;
 		buildPolicy();
 		bag.reserve = item -> planned.getOrDefault(item, 0) + needed(item);
-		abroad = flies() ? Abroad.of(pilot, project, plan.corner.offset(plan.sizeX / 2, 0, plan.sizeZ / 2)) : null;
+		// With a worn elytra as well. Without this it never looked at the map, and said nothing about it.
+		abroad = flies() || pilot.wings.mendable() ? Abroad.of(pilot, project, plan.corner.offset(plan.sizeX / 2, 0, plan.sizeZ / 2)) : null;
 		supply.abroad = abroad;
+		if (abroad != null) {
+			abroad.mends = true;
+		}
 		supply.stays = terrain.level.dimension() != net.minecraft.world.level.Level.OVERWORLD;
 		supply.never = project.blacklist();
 		measure();	}
@@ -2739,7 +2743,7 @@ final class BuildTask extends Task {
 			return HUNGER;
 		}
 		if (beyond(item)) {
-			return null;
+			return pilot.wings.mendable() ? WORN_WINGS : null;
 		}
 		Abroad.Spot spot = abroad == null ? null : abroad.best(Rules.name(item), 64, plan.corner);
 		// There, and home from there.
@@ -2981,6 +2985,7 @@ final class BuildTask extends Task {
 				}
 				fittings = 0;
 				kitTried = false;
+				hoeSteps = 0;
 				dirtTried = false;
 				shelfTried = false;
 				unloaded = false;
@@ -3262,6 +3267,9 @@ final class BuildTask extends Task {
 		if (away && shovels()) {
 			return true;
 		}
+		if (away && hoes()) {
+			return true;
+		}
 		int digs = Math.min(goals.entrySet().stream().filter(e -> !away || takesPickaxe(e.getKey())).mapToInt(Map.Entry::getValue).sum(), slots * 64) * (through ? 2 : 1) + (through ? NETHER_DIGS : away ? 0 : WAY_DIGS);
 		if (bag.pickaxeUses() >= digs) {
 			return false;
@@ -3306,6 +3314,39 @@ final class BuildTask extends Task {
 			}
 		}
 		return false;
+	}
+
+	/** Shroomlight and the caps of the big fungi take six times as long by hand. One out of a chest, or else it makes one. */
+	private boolean hoes() {
+		int digs = goals.entrySet().stream().filter(e -> takesHoe(e.getKey())).mapToInt(Map.Entry::getValue).sum();
+		if (digs < WORTH_HOEING || bag.usesOf("hoe") >= Math.min(digs, ONE_HOE) || free() <= LITTLE_ROOM) {
+			return false;
+		}
+		for (String kind : new String[] {"netherite", "diamond", "iron"}) {
+			Item tool = Rules.item(kind + "_hoe");
+			if (stored(tool) > 0 && needed(tool) == 0 && !stuckInChest.contains(tool)) {
+				startSub(tool, () -> ChestTask.take(pilot, project, Map.of(tool, 1)));
+				return true;
+			}
+		}
+		if (hoeSteps++ >= MAX_HOE_STEPS) {
+			return false;
+		}
+		// Iron that the build does not need, or else stone, which is everywhere.
+		Item kind = bag.count(s -> s.is(Items.IRON_INGOT)) + stored(Items.IRON_INGOT) - needed(Items.IRON_INGOT) >= 2 ? Items.IRON_HOE : Items.STONE_HOE;
+		return fetch(Map.of(kind, bag.counts().getOrDefault(kind, 0) + 1), 1);
+	}
+
+	/** Table, sticks and stone come first, one after the other. */
+	private int hoeSteps;
+	private static final int MAX_HOE_STEPS = 12;
+	private static final int WORTH_HOEING = 16;
+	/** What a stone one lasts for, with a bit to spare. */
+	private static final int ONE_HOE = 100;
+
+	private boolean takesHoe(Item item) {
+		Abroad.Spot spot = abroad == null ? null : abroad.best(Rules.name(item), 64, terrain.feet());
+		return spot != null && Sources.digsWithHoe(spot.source().block());
 	}
 
 	private boolean takesShovel(Item item) {
