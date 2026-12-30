@@ -95,6 +95,14 @@ final class Afloat {
 		if (player.isPassenger()) {
 			return;
 		}
+		if (controls != null && controls.dive && (player.isInWater() || riding)) {
+			below = null;
+			controls.jump(mc, false);
+			if (on && !player.isUnderWater()) {
+				move(-RISE);
+			}
+			return;
+		}
 		if (!on) {
 			if (controls != null && !deep && player.isInWater() && !jump) {
 				// Whatever it is doing, it doesn't sink meanwhile.
