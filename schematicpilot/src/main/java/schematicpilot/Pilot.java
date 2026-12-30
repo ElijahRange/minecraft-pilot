@@ -417,6 +417,11 @@ final class Pilot {
 		return active != null && !active.watching || Recovery.active() || Crossing.active();
 	}
 
+	/** The work is done, and it defends the player until they take over. */
+	static boolean watches() {
+		return active != null && active.watching;
+	}
+
 	static String lastResult() {
 		return lastResult;
 	}
@@ -737,8 +742,11 @@ final class Pilot {
 		say("I keep watch here and defend myself until you take over. Just walk, or press the stop key.");
 	}
 
-	/** Somebody at the keyboard wants to walk. */
+	/** Somebody at the keyboard wants to walk, or has got on a horse or into a boat. */
 	private boolean takenOver() {
+		if (player.isPassenger() || player.getAbilities().flying) {
+			return true;
+		}
 		if (mc.gui.screen() != null) {
 			return false;
 		}
