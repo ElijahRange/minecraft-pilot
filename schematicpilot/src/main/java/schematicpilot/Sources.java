@@ -132,6 +132,10 @@ final class Sources {
 		return level(block) >= 0 ? "_pickaxe" : digsWithShovel(block) && block(block).defaultBlockState().requiresCorrectToolForDrops() ? "_shovel" : "";
 	}
 
+	static boolean digsWithHoe(String block) {
+		return block(block).defaultBlockState().is(net.minecraft.tags.BlockTags.MINEABLE_WITH_HOE);
+	}
+
 	static boolean digsWithShovel(String block) {
 		return block(block).defaultBlockState().is(BlockTags.MINEABLE_WITH_SHOVEL);
 	}
