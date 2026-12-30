@@ -67,7 +67,7 @@ final class EndMemory {
 	}
 
 	/** A Realm can get another address every time it starts, but keeps its name. */
-	private static String world(Minecraft mc) {
+	static String world(Minecraft mc) {
 		if (mc.getCurrentServer() != null) {
 			return mc.getCurrentServer().isRealm() ? "realm, " + mc.getCurrentServer().name : mc.getCurrentServer().ip;
 		}
@@ -104,7 +104,7 @@ final class EndMemory {
 		}
 	}
 
-	private static List<String> parts(String text) {
+	static List<String> parts(String text) {
 		return text == null || text.isBlank() ? List.of() : List.of(text.split(";"));
 	}
 
@@ -112,12 +112,12 @@ final class EndMemory {
 		return String.join(";", map.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toList());
 	}
 
-	private static BlockPos place(String text) {
+	static BlockPos place(String text) {
 		String[] n = text.split(",");
 		return new BlockPos(Integer.parseInt(n[0]), Integer.parseInt(n[1]), Integer.parseInt(n[2]));
 	}
 
-	private static String text(BlockPos pos) {
+	static String text(BlockPos pos) {
 		return pos.getX() + "," + pos.getY() + "," + pos.getZ();
 	}
 
@@ -153,11 +153,16 @@ final class EndMemory {
 		stored.setProperty("boxed", boxed);
 		stored.setProperty("loose", pairs(loose));
 		stored.setProperty("own", pairs(own));
+		return write(file, stored, "TaskPilot: the End of one world");
+	}
+
+	/** Returns false when it could not be written. */
+	static boolean write(Path file, Properties stored, String title) {
 		Path fresh = file.resolveSibling(file.getFileName() + ".new");
 		try {
 			// A crash halfway through writing must not lose the way home.
 			try (Writer out = Files.newBufferedWriter(fresh)) {
-				stored.store(out, "TaskPilot: the End of one world");
+				stored.store(out, title);
 			}
 			Files.move(fresh, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 			return true;
