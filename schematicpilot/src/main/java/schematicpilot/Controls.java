@@ -34,6 +34,9 @@ final class Controls {
 	/** The height to be at under water, or NaN to stay on top. */
 	double depth = Double.NaN;
 
+	/** Swims under water by itself, with the keys, so nothing keeps it on top. */
+	boolean dive;
+
 	/** Where to go in the water, whichever way that runs, or null. */
 	net.minecraft.world.phys.Vec3 wade;
 
@@ -47,6 +50,7 @@ final class Controls {
 
 	void begin() {
 		depth = Double.NaN;
+		dive = false;
 		wade = null;
 		forward = false;
 		back = false;
@@ -87,6 +91,7 @@ final class Controls {
 
 	void releaseAll() {
 		depth = Double.NaN;
+		dive = false;
 		wade = null;
 		digging = null;
 		pace = Tricks.WALK;

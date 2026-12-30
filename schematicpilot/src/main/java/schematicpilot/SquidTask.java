@@ -11,7 +11,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
-/** Hunts squid at the surface of rivers and seas for their ink. No other animal, and none that belongs to somebody. */
+/** Hunts squid in rivers and seas for their ink, and dives after them. No other animal, and none that belongs to somebody. */
 final class SquidTask extends Task {
 	private static final int WAIT = 40;
 	private static final int MAX_CHASE = 400;
@@ -26,6 +26,17 @@ final class SquidTask extends Task {
 	private static final int MAX_ROUNDS = 40;
 	private static final int ANSWER = 12;
 	private static final int BUILT_NEAR = 6;
+	/** Deeper down than this there is not enough air for the way and the hunt. */
+	private static final int DEEPEST = 24;
+	/** Up it goes with this much air left, and more for every block of water over it. */
+	private static final int AIR = 60;
+	private static final int AIR_A_BLOCK = 5;
+	private static final int FRESH_AIR = 280;
+	private static final double AT_IT = 1.5;
+	private static final double LOOT = 14;
+	private static final int MAX_LOOTING = 200;
+	/** Without getting any nearer for so long, there is something in the way. */
+	private static final int MAX_VAIN = 60;
 	private static final int[][] ROUND = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
 
 	private final Item what = Items.INK_SAC;
@@ -42,6 +53,12 @@ final class SquidTask extends Task {
 	private int waited;
 	private int round;
 	private Task way;
+	/** On its way up for air, until it has enough of it again. */
+	private boolean rising;
+	private double nearest;
+	private int vain;
+	private net.minecraft.world.entity.item.ItemEntity loot;
+	private int looting;
 
 	SquidTask(Pilot pilot, int wanted) {
 		super(pilot);
@@ -78,6 +95,9 @@ final class SquidTask extends Task {
 			}
 			return;
 		}
+		if (animal == null && !collecting() && loot()) {
+			return;
+		}
 		if ((animal == null || collecting()) && collect(s -> s.is(what), 10)) {
 			return;
 		}
@@ -106,6 +126,8 @@ final class SquidTask extends Task {
 			}
 			animal = find();
 			chased = 0;
+			nearest = Double.MAX_VALUE;
+			vain = 0;
 			goal = null;
 			if (animal == null) {
 				if (waited == 0) {
@@ -126,7 +148,23 @@ final class SquidTask extends Task {
 		}
 		if (animal.getBoundingBox().distanceToSqr(terrain.player.getEyePosition()) < DOWN * DOWN) {
 			walker.cancel();
-			hit();
+			if (!wet() || swim(animal.getBoundingBox().getCenter())) {
+				hit();
+			}
+			return;
+		}
+		if (wet() && clear(animal.getBoundingBox().getCenter())) {
+			walker.cancel();
+			goal = null;
+			double gap = Math.sqrt(animal.distanceToSqr(terrain.player));
+			if (gap < nearest - 0.5) {
+				nearest = gap;
+				vain = 0;
+			}
+			if (swim(animal.getBoundingBox().getCenter()) && ++vain > MAX_VAIN) {
+				skipped.add(animal.getId());
+				animal = null;
+			}
 			return;
 		}
 		if (!walker.active() || goal.distSqr(animal.blockPosition()) > 9) {
@@ -142,6 +180,84 @@ final class SquidTask extends Task {
 			skipped.add(animal.getId());
 			animal = null;
 		}
+	}
+
+	/** In the water or on top of it. */
+	private boolean wet() {
+		return terrain.player.isInWater() || Rules.water(terrain.state(terrain.feet().below()));
+	}
+
+	private boolean clear(net.minecraft.world.phys.Vec3 to) {
+		// Seagrass and kelp are no obstacle.
+		return terrain.level.clip(new net.minecraft.world.level.ClipContext(terrain.player.getEyePosition(), to, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+				net.minecraft.world.level.ClipContext.Fluid.NONE, terrain.player)).getType() == net.minecraft.world.phys.HitResult.Type.MISS;
+	}
+
+	/** Straight towards this, down there as well. Returns false while it goes up for air instead. */
+	private boolean swim(net.minecraft.world.phys.Vec3 to) {
+		var player = terrain.player;
+		boolean under = player.isUnderWater();
+		int air = player.getAirSupply();
+		rising = rising ? air < FRESH_AIR : under && air < AIR + AIR_A_BLOCK * over();
+		if (rising) {
+			if (under) {
+				Controls.turn(player, player.getYRot(), -90f);
+				pilot.controls.dive = true;
+				pilot.controls.forward = true;
+				pilot.controls.sprint = true;
+			}
+			return false;
+		}
+		pilot.controls.dive = true;
+		boolean aimed = Controls.lookAt(player, to);
+		if (!under) {
+			// Only with the head under water it can swim.
+			pilot.controls.sneak = to.y < player.getY();
+			pilot.controls.forward = aimed && Math.hypot(to.x - player.getX(), to.z - player.getZ()) > AT_IT;
+		} else if (aimed && to.distanceTo(player.getEyePosition()) > AT_IT) {
+			pilot.controls.forward = true;
+			pilot.controls.sprint = true;
+		}
+		return true;
+	}
+
+	/** Blocks of water over its head. */
+	private int over() {
+		BlockPos up = BlockPos.containing(terrain.player.getEyePosition());
+		int n = 0;
+		while (n < DEEPEST * 2 && Rules.water(terrain.state(up.above(n)))) {
+			n++;
+		}
+		return n;
+	}
+
+	/** Ink under water comes up very slowly, so it fetches that from down there. Returns true while it does. */
+	private boolean loot() {
+		if (loot != null && (!loot.isAlive() || ++looting > MAX_LOOTING || !sunk(loot))) {
+			if (looting > MAX_LOOTING) {
+				skipped.add(loot.getId());
+			}
+			loot = null;
+		}
+		if (loot == null && wet() && bag.room(what) > 0) {
+			looting = 0;
+			loot = terrain.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, terrain.player.getBoundingBox().inflate(LOOT),
+					e -> e.isAlive() && e.getItem().is(what) && !skipped.contains(e.getId()) && sunk(e) && clear(e.position().add(0, 0.2, 0))).stream()
+					.min(Comparator.comparingDouble(e -> e.distanceToSqr(terrain.player))).orElse(null);
+		}
+		if (loot == null) {
+			return false;
+		}
+		swim(loot.position().add(0, 0.2, 0));
+		if (!rising) {
+			// Right into it, or it stays just out of reach.
+			pilot.controls.forward = true;
+		}
+		return true;
+	}
+
+	private boolean sunk(Entity entity) {
+		return Rules.water(terrain.state(entity.blockPosition().above())) && surface(entity.blockPosition());
 	}
 
 	private boolean near(Entity entity) {
@@ -204,11 +320,15 @@ final class SquidTask extends Task {
 		return true;
 	}
 
-	/** Open water with nothing over it, and not too deep down in it. */
+	/** Open water with nothing over it, so that it gets straight up from there, and not too deep down in it. */
 	private boolean surface(BlockPos at) {
-		for (int up = 0; up <= 3; up++) {
-			if (terrain.state(at.above(up)).isAir()) {
+		for (int up = 0; up <= DEEPEST; up++) {
+			var state = terrain.state(at.above(up));
+			if (state.isAir()) {
 				return true;
+			}
+			if (!Rules.water(state)) {
+				return false;
 			}
 		}
 		return false;
