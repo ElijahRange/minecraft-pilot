@@ -259,8 +259,13 @@ final class Bag {
 
 	/** careful: with something that hits only what it is aimed at, if there is an axe. */
 	boolean wield(boolean careful) {
+		return wield(careful, Mending.on());
+	}
+
+	/** strict: if need be with bare hands, but not with a sword. */
+	boolean wield(boolean careful, boolean strict) {
 		int best = careful ? bestWeapon(s -> id(s).endsWith("_axe")) : -1;
-		if (best < 0 && careful && Mending.on()) {
+		if (best < 0 && careful && strict) {
 			// Anything but a sword, which hits whoever stands beside.
 			// And nothing that a fight wears out faster than the experience from it mends.
 			best = bestWeapon(s -> !s.is(ItemTags.SWORDS) && !(Mending.spares(s) && Mending.level(s, net.minecraft.world.item.enchantment.Enchantments.UNBREAKING) < 2));

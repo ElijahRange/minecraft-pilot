@@ -242,7 +242,7 @@ final class Mender {
 	private static final int GAIN = 60;
 	private boolean pestered;
 
-	/** One with a name keeps hitting it and wears the armour down as fast as it mends. */
+	/** One with a name, or a zombie villager, keeps hitting it and wears the armour down as fast as it mends. */
 	boolean pestered() {
 		if (order != null && guard.pestered - order.pests >= BLOWS) {
 			int now = order.missing(player);
@@ -251,6 +251,10 @@ final class Mender {
 			order.then = now;
 		}
 		return order != null && pestered;
+	}
+
+	String pest() {
+		return guard.pest;
 	}
 
 	/** How much of the order is done, from 0 to 1. */
