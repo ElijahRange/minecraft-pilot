@@ -9,10 +9,13 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -44,6 +47,7 @@ final class Slot {
 	/** After so long it says that it still waits. */
 	private static final int LONG_WAIT = 1200;
 	private static final int TRIES = 5;
+	private static final long PATIENCE = 30_000_000_000L;
 
 	/** Files are only touched on this thread, so no slow disk ever holds up the game. */
 	private static final ExecutorService FILES = Executors.newSingleThreadExecutor(job -> {
@@ -71,6 +75,9 @@ final class Slot {
 	private volatile String obeyed;
 	/** When that order was written. The same one given again counts, for example after going back. */
 	private long orderedAt;
+	/** An order that cannot be carried out yet, and since when. */
+	private String unmet;
+	private long unmetSince;
 
 	Slot(String mod, Work first) {
 		this.mod = mod;
@@ -177,10 +184,15 @@ final class Slot {
 		try {
 			Path file = folder().resolve(mod + ".order");
 			boolean first = obeyed == null;
-			String order = Files.isRegularFile(file) ? Files.readString(file).strip() : "";
-			long at = order.length() == 64 ? Files.getLastModifiedTime(file).toMillis() : 0;
-			if (order.length() != 64 || order.equals(obeyed) && at == orderedAt) {
+			String text = Files.isRegularFile(file) ? text(Files.readAllBytes(file)).strip() : "";
+			if (text.isEmpty()) {
 				obeyed = first ? "" : obeyed;
+				unmet = null;
+				return null;
+			}
+			String order = checksum(text);
+			long at = Files.getLastModifiedTime(file).toMillis();
+			if (order.equals(obeyed) && at == orderedAt) {
 				return null;
 			}
 			if (first && !order.equals(kept())) {
@@ -189,11 +201,14 @@ final class Slot {
 				orderedAt = at;
 				return null;
 			}
-			byte[] jar = Files.readAllBytes(folder().resolve(mod + ".jar"));
-			if (!HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(jar)).equals(order)) {
+			Path jarFile = folder().resolve(mod + ".jar");
+			byte[] jar = order.isEmpty() || !Files.isRegularFile(jarFile) ? null : Files.readAllBytes(jarFile);
+			if (jar == null || !HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(jar)).equals(order)) {
 				obeyed = first ? "" : obeyed;
-				return null;
+				return patience(order, at, order.isEmpty() ? "there is no SHA-256 checksum in " + mod + ".order, 64 digits and letters from a to f"
+						: jar == null ? "there is no " + mod + ".jar in the folder pilot-live" : mod + ".jar has another checksum than the order says");
 			}
+			unmet = null;
 			obeyed = order;
 			orderedAt = at;
 			return load(jar, order, first);
@@ -203,6 +218,39 @@ final class Slot {
 		} catch (NoSuchAlgorithmException e) {
 			return new Found(null, e.toString());
 		}
+	}
+
+	/** A copy may still be on its way, but nobody should wait for an answer that never comes. */
+	private Found patience(String order, long at, String problem) {
+		String asked = order + " " + at;
+		if (!asked.equals(unmet)) {
+			unmet = asked;
+			unmetSince = System.nanoTime();
+		}
+		if (System.nanoTime() - unmetSince < PATIENCE) {
+			return null;
+		}
+		unmet = null;
+		obeyed = order;
+		orderedAt = at;
+		return new Found(null, problem + ". Put it right and write the order again");
+	}
+
+	private static final Pattern CHECKSUM = Pattern.compile("(?<![0-9a-zA-Z])[0-9a-fA-F]{64}(?![0-9a-zA-Z])");
+
+	/** PowerShell writes checksums in capitals. */
+	private static String checksum(String text) {
+		Matcher found = CHECKSUM.matcher(text);
+		return found.find() ? found.group().toLowerCase(Locale.ROOT) : "";
+	}
+
+	/** Windows PowerShell puts a mark in front, or writes two bytes for every letter. */
+	private static String text(byte[] file) {
+		if (file.length >= 2 && (file[0] == (byte) 0xFF && file[1] == (byte) 0xFE || file[0] == (byte) 0xFE && file[1] == (byte) 0xFF)) {
+			return new String(file, StandardCharsets.UTF_16);
+		}
+		String text = new String(file, StandardCharsets.UTF_8);
+		return text.startsWith("\uFEFF") ? text.substring(1) : text;
 	}
 
 	private Found load(byte[] jar, String sum, boolean first) {
