@@ -79,6 +79,8 @@ final class Guard {
 	private final Controls controls;
 	private final Predicate<BlockPos> site;
 	private final Tricks tricks;
+	/** It goes looking for monsters by itself right now, see Mender. */
+	boolean hunting;
 	/** Who belongs to somebody. */
 	final Prey prey;
 	/** Monsters that turned out to be out of reach, and until when to leave them. */
@@ -239,6 +241,11 @@ final class Guard {
 		return player.hurtTime > 0 || terrain.level.getDifficulty() != Difficulty.PEACEFUL && pick(foes()) != null;
 	}
 
+	/** How many monsters are this close, whether it sees them or not. A creeper counts for three. */
+	int around(double range) {
+		return near(range).stream().filter(this::hostile).mapToInt(e -> e instanceof Creeper ? 3 : 1).sum();
+	}
+
 	/** Somebody has done harm within the last few seconds. */
 	boolean alarmed() {
 		return alert > 0;
@@ -262,6 +269,10 @@ final class Guard {
 	}
 
 	private boolean hostile(LivingEntity e) {
+		if (hunting && !(e instanceof Creeper) && prey.farmed(e) && !(alert > 0 && attacker() == e)) {
+			// The hunt goes past somebody's farm. Those in there are not touched, unless one of them begins.
+			return false;
+		}
 		if (Mending.on() && prey.kept(e)) {
 			// Not even when it hits first. The player goes out of its way instead.
 			return false;

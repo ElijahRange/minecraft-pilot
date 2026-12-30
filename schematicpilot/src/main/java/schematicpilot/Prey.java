@@ -49,7 +49,7 @@ final class Prey {
 	private static final int MANY = 5;
 	private static final double BESIDE = 4;
 
-	private record Look(int at, boolean penned) { }
+	private record Look(int at, boolean penned, boolean farmed) { }
 
 	private final Terrain terrain;
 	/** The building site. Whatever is in there is no pen. */
@@ -76,7 +76,7 @@ final class Prey {
 			// On planks or cobblestone it may well be the floor of a farm.
 			return false;
 		}
-		return !farm(e) && !company(e) && !kept(e);
+		return !farmed(e) && !company(e) && !kept(e);
 	}
 
 	private BlockState ground(LivingEntity e) {
@@ -112,18 +112,27 @@ final class Prey {
 				o -> o != e && o != terrain.player && o.isAlive() && (!(o instanceof Enemy) || o.hasCustomName())).isEmpty();
 	}
 
+	/** Near a spawner or a hopper. */
+	boolean farmed(LivingEntity e) {
+		return look(e).farmed;
+	}
+
 	/** It can't get out of where it is, and the player is not in there with it. */
 	boolean penned(LivingEntity e) {
+		return look(e).penned;
+	}
+
+	private Look look(LivingEntity e) {
 		int now = terrain.player.tickCount;
 		if (looks.size() > 200) {
 			looks.values().removeIf(l -> now - l.at > FRESH);
 		}
 		Look look = looks.get(e.getId());
 		if (look == null || now - look.at > FRESH) {
-			look = new Look(now, closed(e));
+			look = new Look(now, closed(e), farm(e));
 			looks.put(e.getId(), look);
 		}
-		return look.penned;
+		return look;
 	}
 
 	private boolean closed(Entity e) {

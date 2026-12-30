@@ -96,6 +96,11 @@ final class Controls {
 		}
 	}
 
+	/** It is this mod that holds it down, and not the player. */
+	boolean holds(KeyMapping key) {
+		return held.contains(key);
+	}
+
 	private void set(KeyMapping key, boolean want) {
 		if (!want && !held.contains(key)) {
 			return;

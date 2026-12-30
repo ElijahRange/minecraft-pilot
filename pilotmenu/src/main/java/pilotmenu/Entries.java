@@ -112,6 +112,9 @@ final class Entries {
 			// New in SchematicPilot 0.5.0.
 			toggle(Side.BUILDER, Page.BUILDER_SETTINGS, "Mending tools", Items.EXPERIENCE_BOTTLE, "builder mending auto|on|off",
 					"Spares what has Mending and repairs it by fighting monsters nearby. Never named, penned or peaceful ones.", () -> Bots.mending() == null ? null : Bots.mending().endsWith(" on")),
+			// New in SchematicPilot 0.6.0.
+			job(Side.BUILDER, Page.BUILDER_SETTINGS, "Repair my gear", Items.ANVIL, "builder repair",
+					"Hunts hostile monsters nearby until all you have with Mending is nearly full. Best at night, with food, armour and a sword."),
 			toggle(Side.BUILDER, Page.BUILDER_SETTINGS, "Pour the water", Items.WATER_BUCKET, "builder water on|off",
 					"Off: it leaves the water of the build to you.", () -> Bots.plan("water")),
 			toggle(Side.BUILDER, Page.BUILDER_SETTINGS, "Let Claude help", Items.WRITABLE_BOOK, "builder helper on|off",

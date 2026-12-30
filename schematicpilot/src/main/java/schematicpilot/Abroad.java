@@ -154,6 +154,13 @@ final class Abroad {
 		return best;
 	}
 
+	/** Blocks in the air for something from far away, there and home again, or -1 when it is nowhere to be had. */
+	double way(String item, BlockPos from) {
+		Spot spot = best(item, 64, from);
+		return spot == null ? -1 : !beyond.contains(item) ? 2 * spot.place().distance(from)
+				: 2 * (spot.place().distance(through.home) + Math.hypot(gate.getX() - from.getX(), gate.getZ() - from.getZ()));
+	}
+
 	/** Comes from the Nether, or does so in less time. */
 	boolean beyond(String item) {
 		return beyond.contains(item);

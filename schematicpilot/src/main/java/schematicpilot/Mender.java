@@ -27,11 +27,70 @@ import net.minecraft.world.level.block.Blocks;
  * Gets worn things with Mending repaired. Experience only gets at what is worn or held, so the worst of them goes into the other hand.
  * When something is low and there are monsters nearby that it may go after, it does, picks up what they leave and comes back. The fight
  * itself is the business of Guard. Without such monsters the work goes on.
+ *
+ * With an order, from the player or from a build that can't go on, it hunts until that is met and waits for monsters in between. Then
+ * whatever is in the other hand makes room, and the elytra is worn instead of the chestplate while that is safe. See RepairTask.
  */
 final class Mender {
 	private enum Step { NONE, HUNT, RETURN }
 
+	/** The PC's watcher knows a hunt by this beginning, and by the number of uses to go that it gets somewhere. */
 	static final String STATUS = "Mending tools: ";
+
+	/** What is to be repaired, and how far. */
+	static final class Order {
+		private static final int HOUR = 72000;
+		private static final int NIGHT = 24000;
+
+		final Predicate<ItemStack> wanted;
+		/** The part of its uses that is enough. */
+		final double enough;
+		/** Good enough even before that, or null. */
+		final java.util.function.BooleanSupplier met;
+		final int limit;
+		/** Nothing else that is worn down goes into a hand, because it would get its share of the experience. */
+		final boolean alone;
+		private BlockPos home;
+		private int since = -1;
+		private int first;
+
+		private Order(Predicate<ItemStack> wanted, double enough, java.util.function.BooleanSupplier met, int limit, boolean alone) {
+			this.wanted = wanted;
+			this.enough = enough;
+			this.met = met;
+			this.limit = limit;
+			this.alone = alone;
+		}
+
+		/** Everything with Mending. */
+		static Order all() {
+			return new Order(s -> true, Wings.MENDED, null, HOUR, false);
+		}
+
+		/** The elytra, until it lasts for so many blocks. */
+		static Order wings(Wings wings, double blocks) {
+			return new Order(Wings::elytra, Wings.MENDED, () -> wings.lasts(blocks), NIGHT, true);
+		}
+
+		/** The tools of one kind, until there is some work in them again. */
+		static Order tools(String kind) {
+			return new Order(s -> Rules.isTool(s, kind), 0.4, null, NIGHT, true);
+		}
+
+		boolean wants(ItemStack stack) {
+			return !stack.isEmpty() && Mending.mends(stack) && wanted.test(stack) && Mending.part(stack) < enough;
+		}
+
+		/** Uses that are missing. */
+		int missing(LocalPlayer player) {
+			return things(player).stream().filter(this::wants).mapToInt(s -> (int) Math.ceil(enough * s.getMaxDamage()) - Mending.left(s)).sum();
+		}
+
+		/** What is wanted, the worst first. */
+		List<ItemStack> due(LocalPlayer player) {
+			return things(player).stream().filter(this::wants).sorted(Comparator.comparingDouble(Mending::part)).toList();
+		}
+	}
 
 	/** Below this part of its uses something counts as low, and above that one the hunt may end. */
 	private static final double LOW = 0.25;
@@ -50,6 +109,23 @@ final class Mender {
 	/** So far from where it was called away it goes, and no further. */
 	private static final int RANGE = 40;
 	private static final int UP_DOWN = 10;
+	/** The same with an order. */
+	static final int FAR = 64;
+	private static final int FAR_UP_DOWN = 16;
+	private static final int FAR_NODES = 12000;
+	/** Next to nothing, only to get its breath back. */
+	private static final int PAUSE = 40;
+	private static final int STRAYED = 6;
+	private static final int HOME_AGAIN = 600;
+	/** With an elytra in place of the chestplate it has to be better off than otherwise. */
+	private static final float SAFE = 15;
+	private static final float UNSAFE = 12;
+	private static final double AROUND = 10;
+	private static final int FEW = 2;
+	private static final int NOT_AT_ONCE = 100;
+	/** Below this a totem belongs in the hand. */
+	private static final float NEEDS_TOTEM = 10;
+	private static final int HEALS = 18;
 	private static final int LONGEST = 3600;
 	private static final int EACH = 400;
 	private static final int HOME_LIMIT = 800;
@@ -104,8 +180,9 @@ final class Mender {
 
 	private int clicked = -1000;
 	private int tossing;
-	/** Has put something into the other hand or taken armour off, which is put back in the end. */
-	private static boolean touched;
+	private Order order;
+	private int homeAgain;
+	private int platedAt = -1000;
 	private static final Set<EquipmentSlot> doffed = EnumSet.noneOf(EquipmentSlot.class);
 	/** On the other side of a portal, or after a job that ended with a full bag, the next one has to know both. In another world they mean nothing. */
 	private static Object link;
@@ -127,26 +204,75 @@ final class Mender {
 		if (link != player.connection) {
 			link = player.connection;
 			doffed.clear();
-			touched = false;
 		}
+	}
+
+	// ---- Orders
+
+	/** Begins with this, or ends whatever there is with null. What was changed goes back in the next ticks. */
+	void order(Order next) {
+		order = next;
+		again = 0;
+		Mending.asked = next != null;
+		if (next != null) {
+			Mending.look(player, Project.current(pilot.mc).mending());
+			next.home = terrain.feet();
+			next.since = player.tickCount;
+			next.first = Math.max(1, next.missing(player));
+		} else {
+			drop();
+		}
+	}
+
+	boolean met() {
+		return order == null || order.met != null && order.met.getAsBoolean() || worst() == null;
+	}
+
+	boolean late() {
+		return order != null && player.tickCount - order.since > order.limit;
+	}
+
+	/** How much of the order is done, from 0 to 1. */
+	double done() {
+		return order == null ? 1 : Math.clamp(1 - (double) order.missing(player) / order.first, 0, 1);
+	}
+
+	/** Can heal. Without that nobody goes looking for a fight. */
+	static boolean fed(LocalPlayer player, Bag bag) {
+		return player.getFoodData().getFoodLevel() >= HEALS || bag.meals(Bag::food) > 0;
 	}
 
 	/** What it is doing instead of the task, or null. */
 	String status() {
-		if (step == Step.NONE) {
+		if (step == Step.NONE && order == null) {
 			return null;
 		}
 		ItemStack worst = worst();
-		// Not with the sign for it, or the menu takes it for how far the job is.
-		return STATUS + (step == Step.RETURN ? "going back to work" : target == null ? "picking up experience" : "going after a " + target.getType().toShortString().replace('_', ' '))
-				+ (worst == null ? "" : ", " + Mending.called(worst) + " at " + Mending.percent(worst) + " percent");
+		// Not with the sign for it, or the menu takes it for how far the job is. For a repair of its own that is right.
+		return STATUS + (step == Step.RETURN ? order == null ? "going back to work" : "going back to where I began" : step == Step.NONE ? waitsFor() : target == null ? "picking up experience" : "going after a " + target.getType().toShortString().replace('_', ' '))
+				+ (worst == null ? "" : ", " + Mending.called(worst) + " at " + Mending.percent(worst) + " percent")
+				+ (order == null ? "" : ", " + order.missing(player) + " uses to go" + (Pilot.building() == null ? ", " + (int) (100 * done()) + "% done" : ""));
+	}
+
+	private String waitsFor() {
+		return player.getHealth() < WELL + 2 ? "healing first" : day() ? "waiting for the night" : "waiting for monsters";
+	}
+
+	boolean day() {
+		return terrain.level.dimensionType().hasSkyLight() && terrain.level.isBrightOutside();
 	}
 
 	/** Returns true while the task has to wait. Nobody is attacking right now. */
 	boolean tick(Task task) {
+		boolean busy = turn(task);
+		guard.hunting = step != Step.NONE || order != null;
+		return busy;
+	}
+
+	private boolean turn(Task task) {
 		if (!Mending.on() || !task.longRunning() || terrain.level.getDifficulty() == Difficulty.PEACEFUL && step != Step.NONE) {
 			drop();
-			if (touched && !Mending.on() && !guard.alarmed() && player.tickCount - clicked > bag.answer()) {
+			if (!Mending.on() && Outfit.owed(pilot.mc) && !guard.alarmed() && player.tickCount - clicked > bag.answer()) {
 				// Switched off in the middle of it. What is in the other hand is of no use to anybody there.
 				tidy();
 			}
@@ -175,8 +301,8 @@ final class Mender {
 	// ---- What is worn
 
 	/** Something that this class puts into the other hand and takes out again. A shield or a totem in there stays. */
-	private static boolean handled(ItemStack stack) {
-		return !stack.isEmpty() && Mending.mends(stack) && (Mending.tool(stack) || Wings.elytra(stack) || slot(stack) != null);
+	private boolean handled(ItemStack stack) {
+		return !stack.isEmpty() && Mending.mends(stack) && (order != null || Mending.tool(stack) || Wings.elytra(stack) || slot(stack) != null);
 	}
 
 	/** Where armour is worn, or null for anything else. An elytra is not armour. */
@@ -193,12 +319,22 @@ final class Mender {
 		return null;
 	}
 
-	/** The one with the least left of all that it wears and carries, or null. */
+	/** All that is carried, held and worn. */
+	static List<ItemStack> things(LocalPlayer player) {
+		List<ItemStack> all = new java.util.ArrayList<>(player.getInventory().getNonEquipmentItems());
+		all.add(player.getOffhandItem());
+		for (EquipmentSlot slot : ARMOUR) {
+			all.add(player.getItemBySlot(slot));
+		}
+		all.removeIf(ItemStack::isEmpty);
+		return all;
+	}
+
+	/** The one with the least left of all that it wears and carries, or null. With an order only of what that is about. */
 	private ItemStack worst() {
 		ItemStack worst = null;
-		for (int i = 0; i < BAG_SLOTS + 1 + ARMOUR.length; i++) {
-			ItemStack stack = i < BAG_SLOTS ? player.getInventory().getItem(i) : i == BAG_SLOTS ? player.getOffhandItem() : player.getItemBySlot(ARMOUR[i - BAG_SLOTS - 1]);
-			if (handled(stack) && stack.isDamaged() && (worst == null || Mending.part(stack) < Mending.part(worst))) {
+		for (ItemStack stack : things(player)) {
+			if (handled(stack) && stack.isDamaged() && (order == null || order.wants(stack)) && (worst == null || Mending.part(stack) < Mending.part(worst))) {
 				worst = stack;
 			}
 		}
@@ -208,8 +344,7 @@ final class Mender {
 	/** All uses of all of them, to see whether a hunt was good for anything. */
 	private int uses() {
 		int all = 0;
-		for (int i = 0; i < BAG_SLOTS + 1 + ARMOUR.length; i++) {
-			ItemStack stack = i < BAG_SLOTS ? player.getInventory().getItem(i) : i == BAG_SLOTS ? player.getOffhandItem() : player.getItemBySlot(ARMOUR[i - BAG_SLOTS - 1]);
+		for (ItemStack stack : things(player)) {
 			all += handled(stack) ? Mending.left(stack) : 0;
 		}
 		return all;
@@ -228,7 +363,7 @@ final class Mender {
 	}
 
 	private void remind() {
-		if (player.tickCount % 20 != 0) {
+		if (player.tickCount % 20 != 0 || order != null) {
 			return;
 		}
 		Set<String> spent = new HashSet<>();
@@ -253,18 +388,40 @@ final class Mender {
 	/** Sees to it that experience gets at what needs it. Returns true while it makes room in the bag. */
 	private boolean tend(int now) {
 		if (player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty() || now - clicked <= bag.answer() || Slots.asking(player, bag.answer())
-				|| !player.onGround() || player.isUsingItem() || pilot.wings.busy() || guard.alarmed()) {
+				|| !player.onGround() || player.isUsingItem() || pilot.wings.busy() || (order == null ? guard.alarmed() : player.hurtTime > 0)) {
 			return false;
 		}
 		ItemStack other = player.getOffhandItem();
+		boolean hunting = step != Step.NONE || order != null;
+		if (!hunting && doffed.isEmpty() && Outfit.owed(pilot.mc)) {
+			if (pilot.watching) {
+				// The work is over, and so is this.
+				tidy();
+				return false;
+			}
+			if (pilot.wings.kept && plate(now)) {
+				return false;
+			}
+			pilot.wings.kept = false;
+			if (handled(other) && Outfit.handBack(pilot.mc, bag::changed)) {
+				clicked = now;
+				return false;
+			}
+		}
+		if (pilot.watching && doffed.isEmpty()) {
+			return false;
+		}
 		EquipmentSlot frail = frail();
-		if (!other.isEmpty() && !handled(other)) {
+		if (!other.isEmpty() && !handled(other) && !givesWay(other)) {
 			if (frail != null && announce("frail " + frail.getName())) {
 				pilot.trouble("My " + Mending.called(player.getItemBySlot(frail)) + " will not last much longer, and with something in my other hand I can't put it away. Take it off me or mend it.");
 			}
 			return false;
 		}
-		if (slot(other) == EquipmentSlot.CHEST && Wings.elytra(player.getItemBySlot(EquipmentSlot.CHEST))) {
+		if (order != null && body(now, other)) {
+			return false;
+		}
+		if (slot(other) == EquipmentSlot.CHEST && Wings.elytra(player.getItemBySlot(EquipmentSlot.CHEST)) && !pilot.wings.kept) {
 			// A click that came to nothing puts on what is in the other hand, and that was the elytra.
 			swap(armourAt(EquipmentSlot.CHEST), -1, now);
 			return false;
@@ -286,18 +443,76 @@ final class Mender {
 			takeOff(frail, now);
 			return false;
 		}
-		int wanted = step == Step.NONE ? usual(other) : hungry(other);
+		int wanted = hunting ? hungry(other) : usual(other);
 		if (wanted >= 0) {
 			swap(Inventory.isHotbarSlot(wanted) ? HOTBAR + wanted : wanted, wanted, now);
 			return false;
 		}
-		return !other.isEmpty() && step == Step.NONE && !stays(other) && putBack(now);
+		if (order != null && order.alone && handled(other) && other.isDamaged() && !order.wants(other)) {
+			// The chestplate, for example. It would only take its share.
+			if (Outfit.handBack(pilot.mc, bag::changed)) {
+				clicked = now;
+				return false;
+			}
+			return putBack(now);
+		}
+		return !other.isEmpty() && !hunting && handled(other) && !stays(other) && putBack(now);
+	}
+
+	/** Food or blocks make room for the time of a hunt, and are put back after it. A totem or a shield only does for an order, and a totem never when it may be needed. */
+	private boolean givesWay(ItemStack other) {
+		boolean totem = Bag.id(other).equals("totem_of_undying");
+		return order != null ? !totem || player.getHealth() >= WELL : step == Step.HUNT && !totem && !Bag.id(other).equals("shield");
+	}
+
+	// ---- The elytra on the body
+
+	/** Wears the elytra in place of the chestplate while that is safe, so that a tool can be in the other hand. Returns true when it has changed something. */
+	private boolean body(int now, ItemStack other) {
+		ItemStack worn = player.getItemBySlot(EquipmentSlot.CHEST);
+		if (Wings.elytra(worn)) {
+			// Full, or not what it is about: the chestplate goes on again, and can mend as well.
+			return pilot.wings.kept && !order.wants(worn) && plate(now);
+		}
+		if (!Wings.elytra(other) || !order.wants(other) || now - platedAt < NOT_AT_ONCE || !worn.isEmpty() && !safe() || EnchantmentHelper.has(worn, EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE)
+				|| !worn.isEmpty() && !Bag.id(worn).endsWith("_chestplate")) {
+			return false;
+		}
+		// The chestplate is in the other hand then, one click away, until a tool needs that.
+		swap(armourAt(EquipmentSlot.CHEST), -1, now);
+		pilot.wings.kept = true;
+		return true;
+	}
+
+	private boolean safe() {
+		return player.getHealth() >= SAFE && !player.isOnFire() && guard.around(AROUND) <= FEW;
+	}
+
+	/** The chestplate on again. Returns whether it has clicked for that. */
+	private boolean plate(int now) {
+		int slot = Outfit.plate(pilot.mc);
+		if (!Wings.elytra(player.getItemBySlot(EquipmentSlot.CHEST)) || slot < 0) {
+			return false;
+		}
+		clicked = now;
+		platedAt = now;
+		pilot.wings.kept = false;
+		Outfit.wear(pilot.mc, slot, EquipmentSlot.CHEST, bag::changed);
+		Pilot.debug("chestplate on again, health " + player.getHealth() + ", " + guard.around(AROUND) + " around");
+		return true;
 	}
 
 	/** Even in the middle of a fight, because that is where armour breaks: takes off what will not stand many more blows. */
 	void save() {
 		int now = player.tickCount;
 		if (!Mending.on() || player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty() || now - clicked <= bag.answer() || pilot.wings.busy()) {
+			return;
+		}
+		if (pilot.wings.kept && (player.getHealth() < UNSAFE || guard.around(AROUND) > FEW) && plate(now)) {
+			return;
+		}
+		if (player.getHealth() < NEEDS_TOTEM && Outfit.was(pilot.mc, EquipmentSlot.OFFHAND).startsWith("minecraft:totem_of_undying") && Outfit.handBack(pilot.mc, bag::changed)) {
+			clicked = now;
 			return;
 		}
 		EquipmentSlot frail = frail();
@@ -362,9 +577,21 @@ final class Mender {
 			// First that one, to have it on again.
 			return -1;
 		}
+		ItemStack worn = player.getItemBySlot(EquipmentSlot.CHEST);
+		if (order != null && !Wings.elytra(other) && !Wings.elytra(worn) && player.tickCount - platedAt >= NOT_AT_ONCE && (worn.isEmpty() || safe())) {
+			// By way of the other hand onto the body, and then the hand is free for a tool.
+			int wings = worstSlot(s -> Wings.elytra(s) && order.wants(s));
+			if (wings >= 0) {
+				return wings;
+			}
+		}
 		int weapon = bag.weaponSlot();
 		ItemStack sword = weapon < 0 ? ItemStack.EMPTY : player.getInventory().getItem(weapon);
-		int slot = worstSlot(s -> s != sword && s.getDamageValue() >= WORTH);
+		// A trident would be thrown by a stray click. That one mends in the main hand.
+		int slot = worstSlot(s -> s != sword && (order != null ? order.wants(s) && !Bag.id(s).equals("trident") : s.getDamageValue() >= WORTH));
+		if (order != null && !other.isEmpty() && !order.wants(other)) {
+			return slot;
+		}
 		if (slot < 0 || other.isEmpty()) {
 			return slot;
 		}
@@ -392,7 +619,7 @@ final class Mender {
 	/** Exchanges a place of the inventory screen with the other hand. slot: the same place in the bag, or -1. */
 	private void swap(int place, int slot, int now) {
 		clicked = now;
-		touched = true;
+		Outfit.remember(pilot.mc, pilot.wings.usuallyWorn());
 		pilot.mc.gameMode.handleContainerInput(player.inventoryMenu.containerId, place, OTHER_HAND, ContainerInput.SWAP, player);
 		if (slot >= 0) {
 			bag.changed(slot);
@@ -400,46 +627,90 @@ final class Mender {
 		Pilot.debug("other hand: " + Bag.id(player.getOffhandItem()) + ", " + Mending.percent(player.getOffhandItem()) + " percent left");
 	}
 
-	/** The job is over: everything goes back to where it belongs. */
+	/** The job is over: everything goes back to where it belongs. What can't go back now, Outfit puts back later. */
 	void tidy() {
-		if (!touched || player != pilot.mc.player || player.isDeadOrDying() || player.containerMenu != player.inventoryMenu) {
+		order = null;
+		Mending.asked = false;
+		pilot.wings.kept = false;
+		if (player != pilot.mc.player || player.isDeadOrDying() || player.containerMenu != player.inventoryMenu) {
 			return;
 		}
-		int now = player.tickCount;
-		touched = false;
+		if (!Outfit.owed(pilot.mc)) {
+			doffed.clear();
+			return;
+		}
+		boolean all = Outfit.restore(pilot.mc, bag::changed);
+		clicked = player.tickCount;
 		for (EquipmentSlot slot : EnumSet.copyOf(doffed)) {
 			if (!player.getItemBySlot(slot).isEmpty()) {
-				continue;
-			}
-			if (slot(player.getOffhandItem()) != slot) {
-				int at = worstSlot(s -> slot(s) == slot);
-				if (at < 0 || !player.getOffhandItem().isEmpty() && !handled(player.getOffhandItem())) {
-					continue;
+				doffed.remove(slot);
+				if (Mending.part(player.getItemBySlot(slot)) < WEAR_AGAIN) {
+					pilot.trouble("I put your " + Mending.called(player.getItemBySlot(slot)) + " on again. There is only " + Mending.percent(player.getItemBySlot(slot)) + " percent left of it.");
 				}
-				swap(Inventory.isHotbarSlot(at) ? HOTBAR + at : at, at, now);
 			}
-			pilot.trouble("I put your " + Mending.called(player.getOffhandItem()) + " on again. There is only " + Mending.percent(player.getOffhandItem()) + " percent left of it.");
-			swap(armourAt(slot), -1, now);
 		}
-		doffed.clear();
-		if (player.getOffhandItem().isEmpty() || !handled(player.getOffhandItem())) {
-			return;
-		}
-		if (!bag.full()) {
-			putBack(now);
-			touched = false;
-		} else {
-			// Another try when there is room, as long as the job goes on.
-			touched = true;
-			if (announce("no room")) {
-				pilot.say("Your " + Mending.called(player.getOffhandItem()) + " is still in my other hand, because there is no room in the bag.");
-			}
+		if (!all && !player.getOffhandItem().isEmpty() && bag.full() && announce("no room")) {
+			pilot.say("Your " + Mending.called(player.getOffhandItem()) + " is still in my other hand, because there is no room in the bag. I put it away as soon as there is some.");
 		}
 	}
 
 	// ---- The hunt
 
+	private int range() {
+		return order == null ? RANGE : FAR;
+	}
+
+	private int upDown() {
+		return order == null ? UP_DOWN : FAR_UP_DOWN;
+	}
+
+	/** With an order: goes for the next monster when it is fit for that, and otherwise back to where it began. */
+	private boolean carryOut(int now) {
+		if (now % 10 != 0 || now < again || met() || late() || !player.onGround() || pilot.wings.busy()) {
+			return false;
+		}
+		anchor = order.home;
+		LivingEntity first = player.getHealth() < WELL + 2 || !fed(player, bag) || !bag.armed() || player.isInWater() || terrain.level.getDifficulty() == Difficulty.PEACEFUL ? null : next(now);
+		if (first != null || !orbs().isEmpty()) {
+			set(first, now);
+			return true;
+		}
+		if (Math.sqrt(order.home.distSqr(terrain.feet())) > STRAYED && now >= homeAgain) {
+			homeAgain = now + HOME_AGAIN;
+			since = now;
+			goHome();
+			return true;
+		}
+		return false;
+	}
+
+	private void set(LivingEntity first, int now) {
+		step = Step.HUNT;
+		since = now;
+		uses = uses();
+		gained = false;
+		target = first;
+		targetSince = now;
+		fallen = now;
+		to = null;
+		gathering = -1;
+		announced = false;
+	}
+
+	private void goHome() {
+		target = null;
+		walker.cancel();
+		step = Step.RETURN;
+		walk(() -> {
+			walker.start(PathSearch.near(anchor), true, Bag::scaffold);
+			return Hands.Result.BUSY;
+		});
+	}
+
 	private boolean begin(Task task, int now) {
+		if (order != null) {
+			return carryOut(now);
+		}
 		if (now % 20 != 0 || now < again) {
 			return false;
 		}
@@ -463,26 +734,21 @@ final class Mender {
 			return false;
 		}
 		lonely = 0;
-		step = Step.HUNT;
-		since = now;
-		uses = uses();
-		gained = false;
-		target = first;
-		targetSince = now;
-		fallen = now;
-		to = null;
-		gathering = -1;
-		announced = false;
+		set(first, now);
 		return true;
 	}
 
 	private boolean fed() {
-		return player.getFoodData().getFoodLevel() > HUNGRY || bag.meals(Bag::food) > 0;
+		return order != null ? fed(player, bag) : player.getFoodData().getFoodLevel() > HUNGRY || bag.meals(Bag::food) > 0;
 	}
 
 	private boolean hunt(int now) {
 		ItemStack worst = worst();
-		if (worst == null || Mending.part(worst) >= ENOUGH) {
+		if (order != null && (met() || late())) {
+			// The task has the word on that.
+			return orbs().isEmpty() && end(now, null) || gather(now) || end(now, null);
+		}
+		if (worst == null || order == null && Mending.part(worst) >= ENOUGH) {
 			return end(now, "Everything is mended well enough. I go on working.");
 		}
 		if (player.getHealth() < HURT || !fed()) {
@@ -491,7 +757,7 @@ final class Mender {
 		if (!bag.armed()) {
 			return end(now, "I have nothing left to fight with, so I leave the monsters alone for now.");
 		}
-		if (now - since > LONGEST) {
+		if (order == null && now - since > LONGEST) {
 			return end(now, "That is enough fighting for now. My " + Mending.called(worst) + " is at " + Mending.percent(worst) + " percent. I go on working.");
 		}
 		if (player.isInWater() && !player.onGround()) {
@@ -501,7 +767,7 @@ final class Mender {
 			gained = true;
 			return true;
 		}
-		if (!announced && target != null && target.distanceTo(player) < CLOSE && now - saidAt >= SAY_AGAIN / 4) {
+		if (order == null && !announced && target != null && target.distanceTo(player) < CLOSE && now - saidAt >= SAY_AGAIN / 4) {
 			// Only once it is sure to get there.
 			announced = true;
 			saidAt = now;
@@ -534,13 +800,13 @@ final class Mender {
 	/** The nearest one that it may go after, or null. */
 	private LivingEntity next(int now) {
 		skipped.values().removeIf(until -> until < now);
-		return terrain.level.getEntitiesOfClass(LivingEntity.class, new net.minecraft.world.phys.AABB(anchor).inflate(RANGE, UP_DOWN, RANGE), e -> !skipped.containsKey(e.getId()) && near(e.blockPosition()) && prey.fair(e))
+		return terrain.level.getEntitiesOfClass(LivingEntity.class, new net.minecraft.world.phys.AABB(anchor).inflate(range(), upDown(), range()), e -> !skipped.containsKey(e.getId()) && near(e.blockPosition()) && prey.fair(e))
 				.stream().min(Comparator.comparingDouble(e -> e.distanceToSqr(player))).orElse(null);
 	}
 
 	/** Close enough to where it was called away, and not inside the build. */
 	private boolean near(BlockPos pos) {
-		return Math.hypot(pos.getX() - anchor.getX(), pos.getZ() - anchor.getZ()) <= RANGE && Math.abs(pos.getY() - anchor.getY()) <= UP_DOWN && !pilot.site.test(pos);
+		return Math.hypot(pos.getX() - anchor.getX(), pos.getZ() - anchor.getZ()) <= range() && Math.abs(pos.getY() - anchor.getY()) <= upDown() && !pilot.site.test(pos);
 	}
 
 	private List<ExperienceOrb> orbs() {
@@ -567,7 +833,11 @@ final class Mender {
 			walker.cancel();
 			return false;
 		}
-		int slot = worstSlot(s -> s.getDamageValue() >= WORTH);
+		int slot = worstSlot(s -> order != null ? order.wants(s) : s.getDamageValue() >= WORTH);
+		if (slot < 0 && order != null && order.alone && player.getMainHandItem().isDamaged() && Mending.mends(player.getMainHandItem())) {
+			// The sword would only take its share.
+			slot = bag.bareSlot();
+		}
 		if (slot >= 0) {
 			bag.hold(slot);
 		}
@@ -583,7 +853,7 @@ final class Mender {
 		if (!walker.active() || to == null || to.distSqr(where) > 9) {
 			to = where.immutable();
 			walk(() -> {
-				walker.start(PathSearch.near(to), false, null, Task.ITEM_NODES);
+				walker.start(PathSearch.near(to), false, null, order == null ? Task.ITEM_NODES : FAR_NODES);
 				return Hands.Result.BUSY;
 			});
 		}
@@ -599,7 +869,7 @@ final class Mender {
 		Predicate<BlockPos> bounds = terrain.bounds;
 		int drop = terrain.maxDrop;
 		boolean soft = terrain.soft;
-		terrain.bounds = p -> Math.hypot(p.getX() - anchor.getX(), p.getZ() - anchor.getZ()) <= RANGE + 4 && Math.abs(p.getY() - anchor.getY()) <= UP_DOWN + 4 && !terrain.state(p.below()).is(Blocks.FARMLAND);
+		terrain.bounds = p -> Math.hypot(p.getX() - anchor.getX(), p.getZ() - anchor.getZ()) <= range() + 4 && Math.abs(p.getY() - anchor.getY()) <= upDown() + 4 && !terrain.state(p.below()).is(Blocks.FARMLAND);
 		terrain.maxDrop = Terrain.SAFE_DROP;
 		terrain.soft = false;
 		try {
@@ -614,18 +884,13 @@ final class Mender {
 	private boolean end(int now, String why) {
 		boolean good = gained;
 		Pilot.debug("the hunt is over after " + (now - since) + " ticks, " + (uses() - uses) + " uses more: " + (why == null ? "no more monsters" : why));
-		again = now + (good ? BREAK : LONG_BREAK);
-		if (why != null && announced) {
+		again = now + (order != null ? PAUSE : good ? BREAK : LONG_BREAK);
+		if (why != null && (announced || order != null && now - saidAt >= SAY_AGAIN / 10)) {
+			saidAt = order == null ? saidAt : now;
 			pilot.say(why);
 		}
-		target = null;
-		walker.cancel();
-		step = Step.RETURN;
 		since = now;
-		walk(() -> {
-			walker.start(PathSearch.near(anchor), true, Bag::scaffold);
-			return Hands.Result.BUSY;
-		});
+		goHome();
 		return true;
 	}
 

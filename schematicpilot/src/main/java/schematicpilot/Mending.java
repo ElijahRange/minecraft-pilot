@@ -42,6 +42,8 @@ final class Mending {
 	private static final float RATHER = 1000;
 
 	private static boolean on;
+	/** Somebody has asked for a repair, so it counts whatever the setting says. */
+	static boolean asked;
 
 	private Mending() {
 	}
@@ -53,7 +55,7 @@ final class Mending {
 
 	/** Once a tick, and before every job. */
 	static void look(LocalPlayer player, Mode mode) {
-		boolean now = decides(player, mode);
+		boolean now = asked || decides(player, mode);
 		if (now != on) {
 			Pilot.debug("mending tools: " + (now ? "on" : "off") + " (" + mode.id() + ")");
 		}
@@ -70,17 +72,21 @@ final class Mending {
 		return mode.id() + " " + (decides(mc.player, mode) ? "on" : "off");
 	}
 
-	/** Whether there is a tool with Mending in the bag or in the other hand. */
+	/** Whether there is a tool or an elytra with Mending in the bag, in the other hand or on the back. */
 	private static boolean carries(LocalPlayer player) {
-		if (tool(player.getOffhandItem()) && mends(player.getOffhandItem())) {
+		if (counts(player.getOffhandItem()) || counts(player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST))) {
 			return true;
 		}
 		for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
-			if (tool(stack) && mends(stack)) {
+			if (counts(stack)) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	private static boolean counts(ItemStack stack) {
+		return (tool(stack) || Wings.elytra(stack)) && mends(stack);
 	}
 
 	static boolean tool(ItemStack stack) {

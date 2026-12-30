@@ -45,6 +45,10 @@ final class Settings {
 	}
 
 	void row(Entry entry, int x, int y, int w) {
+		if (entry.kind() == Entry.Kind.JOB) {
+			job(entry, x, y, w);
+			return;
+		}
 		if (entry.form().endsWith("auto|on|off")) {
 			three(entry, x, y, w);
 			return;
@@ -74,6 +78,23 @@ final class Settings {
 		// The whole row works, so nobody has to aim.
 		ui.area(id, x, y, w, h, entry.title(), cut ? what : null, () -> flip(entry, on), null, null);
 		ui.toggle("switch:" + entry.id(), x + w - Ui.SWITCH_WIDTH - 6, y + 7, on, entry.side().color, entry.title(), null, () -> flip(entry, on));
+	}
+
+	/** Something to start that belongs beside the switch above it. */
+	private void job(Entry entry, int x, int y, int w) {
+		boolean known = entry.known();
+		boolean busy = Bots.state(entry.side()).running();
+		int h = ROW - 3;
+		int wide = 52;
+		int room = w - 34 - wide - 6;
+		String what = !known ? "The installed " + entry.side().title + " doesn't have this." : busy ? "It is busy. Stop it first." : entry.what();
+		ui.round(x, y, w, h, Look.CARD);
+		ui.fill(x, y + 4, 2, h - 8, Look.alpha(entry.side().color, 0.15f));
+		ui.item(entry.icon().getDefaultInstance(), x + 7, y + (h - 16) / 2, 1);
+		ui.text(ui.fit(entry.title(), room), x + 28, y + 4, known ? Look.TEXT : Look.FAINT);
+		ui.text(ui.fit(what, room), x + 28, y + 15, known ? Look.SOFT : Look.FAINT);
+		ui.area("row:" + entry.id(), x, y, w, h, entry.title(), known ? entry.what() : what, null, null, null);
+		ui.button("start:" + entry.id(), x + w - wide - 6, y + 5, wide, 16, "Start", entry.side().color, known && !busy, null, () -> screen.use(entry, Map.of()));
 	}
 
 	/** For what the mod can also decide by itself. On automatic the line below says what it has decided. */

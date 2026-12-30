@@ -109,6 +109,8 @@ final class Wings {
 	private int restUntil;
 	/** The elytra is in the other hand because it was put there from here. */
 	private boolean lent;
+	/** Worn on the ground as well for now, to get it mended. See Mender. */
+	boolean kept;
 	/** The job is over, and the player steers. */
 	private boolean released;
 	/** For the scenes: flights, blocks flown, and ticks in the air. */
@@ -302,12 +304,31 @@ final class Wings {
 
 	/** Whether what it can put on lasts for so many blocks in one go. */
 	boolean lasts(double blocks) {
-		int best = seconds(worn());
+		return lasts(blocks, Wings::uses);
+	}
+
+	/** Whether it would last for that once it is mended. */
+	boolean wouldLast(double blocks) {
+		return lasts(blocks, s -> elytra(s) && Mending.mends(s) ? Math.max(uses(s), (int) (MENDED * s.getMaxDamage()) - LAST_USES) : uses(s));
+	}
+
+	/** Nearly full, as far as a repair goes. */
+	static final double MENDED = 0.95;
+
+	private boolean lasts(double blocks, ToIntFunction<ItemStack> left) {
+		int best = left.applyAsInt(worn()) * (1 + level(worn(), Enchantments.UNBREAKING));
+		int uses = left.applyAsInt(worn());
 		for (int i = 0; i <= BAG_SLOTS; i++) {
-			best = Math.max(best, seconds(at(slot(i))));
+			ItemStack stack = at(slot(i));
+			best = Math.max(best, left.applyAsInt(stack) * (1 + level(stack, Enchantments.UNBREAKING)));
+			uses += left.applyAsInt(stack);
 		}
-		int uses = uses();
 		return uses > KEPT && best * 20.0 * CRUISING * PART * (uses - KEPT) / uses > blocks + EXTRA;
+	}
+
+	/** What belongs on the chest when it does not fly. */
+	ItemStack usuallyWorn() {
+		return elytra(worn()) && !before.isEmpty() ? before : worn();
 	}
 
 	private static double flat(Vec3 at, BlockPos to) {
@@ -1059,7 +1080,7 @@ final class Wings {
 		if (!flew || !player.onGround() || player.containerMenu != player.inventoryMenu || player.tickCount - clicked <= bag.answer() || !player.inventoryMenu.getCarried().isEmpty()) {
 			return;
 		}
-		if (elytra(worn()) && armour() >= 0) {
+		if (elytra(worn()) && !kept && armour() >= 0) {
 			dress();
 			return;
 		}
