@@ -710,13 +710,27 @@ final class Pilot {
 		if (watching) {
 			if (!survival.exposed()) {
 				stop("Stopped.");
+			} else if (++watched % LOOK_AGAIN == 0 && !survival.fighting()) {
+				Function<Pilot, Task> again = task.again();
+				if (again != null) {
+					say("There is something new to build with, so I go on.");
+					start(mc, again, true);
+				}
 			}
 			return;
 		}
 		if (task.result() != null && !survival.fighting()) {
 			Function<Pilot, Task> next = task.followedBy();
 			if (next == null && task.longRunning() && survival.exposed()) {
-				watch();
+				Task repair = task instanceof BuildTask && task.waitsFor() != null ? RepairTask.meanwhile(this, task) : null;
+				if (repair == null) {
+					watch();
+					return;
+				}
+				Task build = task;
+				stop(task.result());
+				say("I can't go on with the build until I have " + build.waitsFor() + ". Meanwhile I repair my things, and I go on by myself as soon as there is some of it in my bag.");
+				start(mc, p -> RepairTask.meanwhile(p, build) instanceof RepairTask r ? r : RepairTask.all(p), true);
 				return;
 			}
 			stop(task.result());
@@ -728,6 +742,9 @@ final class Pilot {
 
 	/** The work is done. Until the player takes over it stays here and fights whatever comes, or nobody would. By day as well: it was hit down to half a heart at dusk, hours after the end. */
 	boolean watching;
+	private int watched;
+	/** Twice a few seconds without a change means that all of it has been handed over. */
+	static final int LOOK_AGAIN = 60;
 
 	private void watch() {
 		close();
@@ -739,7 +756,9 @@ final class Pilot {
 		report(mc, task.result());
 		watching = true;
 		keepRunning(mc, true);
-		say("I keep watch here and defend myself until you take over. Just walk, or press the stop key.");
+		String missing = task.waitsFor();
+		say(missing == null ? "I keep watch here and defend myself until you take over. Just walk, or press the stop key."
+				: "I can't go on until I have " + missing + ". Give me some, and I go on by myself. Until then I defend myself here. Just walk to take over, or press the stop key.");
 	}
 
 	/** Somebody at the keyboard wants to walk, or has got on a horse or into a boat. */
