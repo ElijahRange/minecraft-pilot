@@ -69,6 +69,8 @@ final class Slot {
 	private int ticks;
 	/** The last order it has seen to. Belongs to the thread for the files, which others may read. */
 	private volatile String obeyed;
+	/** When that order was written. The same one given again counts, for example after going back. */
+	private long orderedAt;
 
 	Slot(String mod, Work first) {
 		this.mod = mod;
@@ -176,13 +178,15 @@ final class Slot {
 			Path file = folder().resolve(mod + ".order");
 			boolean first = obeyed == null;
 			String order = Files.isRegularFile(file) ? Files.readString(file).strip() : "";
-			if (order.length() != 64 || order.equals(obeyed)) {
+			long at = order.length() == 64 ? Files.getLastModifiedTime(file).toMillis() : 0;
+			if (order.length() != 64 || order.equals(obeyed) && at == orderedAt) {
 				obeyed = first ? "" : obeyed;
 				return null;
 			}
 			if (first && !order.equals(kept())) {
 				// From an earlier game, and it never proved itself there.
 				obeyed = order;
+				orderedAt = at;
 				return null;
 			}
 			byte[] jar = Files.readAllBytes(folder().resolve(mod + ".jar"));
@@ -191,6 +195,7 @@ final class Slot {
 				return null;
 			}
 			obeyed = order;
+			orderedAt = at;
 			return load(jar, order, first);
 		} catch (IOException e) {
 			// Another program has it open at this moment, as happens on Windows. The next look is in a second.

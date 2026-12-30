@@ -267,6 +267,11 @@ final class Mender {
 		return player.getFoodData().getFoodLevel() >= HEALS || bag.meals(Bag::food) > 0;
 	}
 
+	/** Not after a monster, not picking anything up and not on the way back. */
+	boolean still() {
+		return step == Step.NONE;
+	}
+
 	/** What it is doing instead of the task, or null. */
 	String status() {
 		if (step == Step.NONE && order == null) {

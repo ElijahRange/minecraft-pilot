@@ -242,7 +242,7 @@ final class Pilot {
 		Pilot pilot = active;
 		return pilot.player == mc.player && mc.level == pilot.terrain.level && mc.player.onGround() && !mc.player.isUsingItem() && !mc.player.isSleeping() && !mc.player.isPassenger()
 				&& mc.player.containerMenu == mc.player.inventoryMenu && !Slots.loose(mc.player) && asked + late == 0 && !pilot.wings.busy()
-				&& pilot.survival.status() == null && !rivalRunning() && !rivalLeaving() && (pilot.watching || pilot.task.resumes() != null);
+				&& pilot.survival.still() && !rivalRunning() && !rivalLeaving() && (pilot.watching || pilot.task.resumes() != null);
 	}
 
 	/** Stops without a word of an end, because it isn't one. */

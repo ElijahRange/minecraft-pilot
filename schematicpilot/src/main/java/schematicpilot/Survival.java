@@ -155,6 +155,11 @@ final class Survival {
 		return pilot.wings.aloft() ? "Up in the air to heal" : fleeing > 0 ? "Looking for open sky to get away" : resting > 0 ? "Standing still to heal" : mender.status();
 	}
 
+	/** Nothing to fight, to flee from or to heal at this moment. */
+	boolean still() {
+		return !pilot.wings.aloft() && fleeing == 0 && resting == 0 && !fighting && mender.still();
+	}
+
 	/** The job is over. */
 	void tidy() {
 		mender.tidy();
