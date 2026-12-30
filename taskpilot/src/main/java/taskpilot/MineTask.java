@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
@@ -92,6 +93,8 @@ final class MineTask extends Task {
 	private final int brought;
 	/** Ticks without a pickaxe for debris. Dug with any other it is gone for nothing. */
 	private int without;
+	/** In the Nether, for the way back to the portal. */
+	private PortalMemory memory;
 
 	MineTask(Pilot pilot, String ore, int wanted) {
 		this(pilot, ore, wanted, false);
@@ -243,8 +246,30 @@ final class MineTask extends Task {
 		return terrain.digger != null;
 	}
 
+	/** Leaves a trail for /pilot portal. */
+	private void remember() {
+		if (memory == null) {
+			memory = PortalMemory.of(Minecraft.getInstance());
+			memory.begin(terrain.level, terrain.feet());
+			pilot.say(memory.gate == null ? "I see no portal around here. /pilot portal brings you back to where you are now, and looks for one there."
+					: "/pilot portal brings you back to the portal at " + memory.gate.toShortString() + ".");
+		} else if (terrain.player.onGround()) {
+			memory.walked(terrain.level, terrain.feet());
+		}
+	}
+
+	@Override
+	void stopped() {
+		if (memory != null) {
+			memory.save();
+		}
+	}
+
 	@Override
 	void tick() {
+		if (nether) {
+			remember();
+		}
 		watchDigger();
 		countBesides();
 		if (packer.busy()) {

@@ -49,6 +49,9 @@ final class Entries {
 
 			// New in 1.8.7. Older versions show it greyed out.
 			job(Side.PILOT, Page.GATHER, "To the surface", Items.LADDER, "pilot up", "Gets you out from deep down: straight up, digging and stacking blocks, and never into lava."),
+			// New in TaskPilot 1.13.0.
+			job(Side.PILOT, Page.GATHER, "Back to the portal", Items.CRYING_OBSIDIAN, "pilot portal",
+					"In the Nether, after mining: goes back along the way you came, to the portal nearest to where you started. Stops in front of it."),
 
 			// ---- TaskPilot: mining ----
 			job(Side.PILOT, Page.MINE, "Mine ore", Items.DIAMOND_PICKAXE, "pilot mine <ore> [<count>] [xray]",

@@ -35,6 +35,7 @@ public class TaskPilotClient implements ClientModInitializer {
 			"/pilot mine <ore> [count] - dig down and mine an ore",
 			"/pilot mine <ore> [count] xray - dig straight to ore hidden in the loaded chunks. Only where x-ray is allowed",
 			"/pilot mine netherite [count] [xray] - mine ancient debris in the Nether, with a diamond or netherite pickaxe",
+			"/pilot portal - go back to the portal nearest to where you started mining in the Nether, along the way you came",
 			"/pilot up - dig straight up to the surface from wherever you are, around lava. /pilot surface does the same",
 			"/pilot chunk - see what clearing this whole chunk would take",
 			"/pilot chunk start [lowest y] - clear the chunk you are standing in",
@@ -103,6 +104,7 @@ public class TaskPilotClient implements ClientModInitializer {
 						.executes(c -> run(c, p -> new ObsidianTask(p, Integer.MAX_VALUE)))
 						.then(argument("count", IntegerArgumentType.integer(1, MAX_LOGS))
 								.executes(c -> run(c, p -> new ObsidianTask(p, number(c, "count"))))))
+				.then(literal("portal").executes(c -> run(c, PortalTask::new)))
 				.then(literal("up").executes(c -> run(c, SurfaceTask::new)))
 				.then(literal("surface").executes(c -> run(c, SurfaceTask::new)))
 				.then(literal("chunk")

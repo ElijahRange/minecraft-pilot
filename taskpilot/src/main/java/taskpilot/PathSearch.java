@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -477,6 +478,21 @@ final class PathSearch {
 		};
 	}
 
+	/** Get within some distance of a spot, counting height as well. */
+	static Goal closer(BlockPos target, double distance) {
+		return new Goal() {
+			@Override
+			public boolean reached(BlockPos pos) {
+				return pos.distSqr(target) <= distance * distance;
+			}
+
+			@Override
+			public double estimate(BlockPos pos) {
+				return Math.max(0, Math.sqrt(pos.distSqr(target)) - distance) * WALK;
+			}
+		};
+	}
+
 	/** Anywhere with the head out of the water. */
 	static Goal air(Terrain terrain) {
 		return new Goal() {
@@ -732,6 +748,38 @@ final class PathSearch {
 			@Override
 			public double span(BlockPos pos) {
 				return through(pos, bed, 2);
+			}
+		};
+	}
+
+	/** Stand right before a portal with a view of it, but not in it. cells: its lowest blocks. */
+	static Goal before(Terrain terrain, Collection<BlockPos> cells) {
+		List<BlockPos> list = List.copyOf(cells);
+		return new Goal() {
+			@Override
+			public boolean reached(BlockPos pos) {
+				for (BlockPos cell : list) {
+					int away = Math.abs(pos.getX() - cell.getX()) + Math.abs(pos.getZ() - cell.getZ());
+					int up = cell.getY() - pos.getY();
+					// The frame can stand on the ground instead of in it.
+					if (away < 1 || away > 2 || up < 0 || up > 1 || terrain.state(pos).is(Blocks.NETHER_PORTAL)) {
+						continue;
+					}
+					BlockHitResult hit = terrain.clip(eyeAt(pos), Vec3.atCenterOf(cell.above()));
+					if (hit != null && terrain.state(hit.getBlockPos()).is(Blocks.NETHER_PORTAL)) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			@Override
+			public double estimate(BlockPos pos) {
+				double best = Double.MAX_VALUE;
+				for (BlockPos cell : list) {
+					best = Math.min(best, distance(pos, cell, 2));
+				}
+				return best;
 			}
 		};
 	}

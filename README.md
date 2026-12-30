@@ -41,6 +41,7 @@ All of them can be changed in Options, Controls.
 | `/pilot sand [count]`, `/pilot calcite [count]` | Digs sand in a desert, or the calcite around you |
 | `/pilot mine <ore> [count] [xray]` | Mines an ore. With `xray` it digs straight to ore hidden in the loaded chunks |
 | `/pilot mine netherite [count] [xray]` | Mines ancient debris in the Nether |
+| `/pilot portal` | Brings you back from mining in the Nether, along the way you came, to the portal nearest to where you started. Stops in front of it |
 | `/pilot chunk`, `/pilot chunk start` | Shows what clearing this chunk takes, or clears it |
 | `/pilot chunks <wide> <deep>`, `/pilot area <x1> <z1> <x2> <z2> [start]` | The same for several chunks |
 | `/pilot up` | Digs straight up to the surface, around lava |
