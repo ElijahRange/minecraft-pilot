@@ -111,7 +111,7 @@ You need a JDK 25. Each folder is a Gradle project of its own.
 
 ```sh
 sh gradlew -p taskpilot build
-sh gradlew -p schematicpilot build    # takes pilotlive along
+sh gradlew -p schematicpilot build
 sh gradlew -p pilotmenu build
 ```
 
@@ -119,11 +119,13 @@ On Windows `gradlew.bat` instead of `sh gradlew`. The jar is in `<folder>/build/
 
 ## Change it while the game runs
 
-SchematicPilot can be replaced without closing the game, also in the middle of a build. The jar carries a small fixed part for that, Pilot Live. TaskPilot and Pilot Menu still take a restart.
+All three mods can be replaced without closing the game, also in the middle of a job. Each jar carries a small fixed part for that, Pilot Live. The names below are for SchematicPilot; for the others it is `taskpilot` and `pilotmenu`.
 
 1. Build the new version, with another `version` in `gradle.properties`.
 2. Copy the jar to `pilot-live/schematicpilot.jar` in your Minecraft folder.
 3. Write its SHA-256 checksum into `pilot-live/schematicpilot.order`. Capitals are fine, and so is what PowerShell makes of the file.
+
+A build, a repair, clearing chunks, wood, calcite, sand and ores outside the Nether go on in the new version. It waits until any other job has ended. Pilot Menu changes as soon as its window is closed.
 
 The game looks once a second. It changes when nothing is half done: the bot stands on the ground, no chest is open, and it is not on a trip or in a fight. If the jar and the checksum still don't fit together after half a minute, it says so. What came of it is said in the chat and stands in `pilot-live/schematicpilot.answer`: `CHANGED`, `REFUSED`, `WAITING`, `BACK`, and `OK` after a minute without a mistake. If the new version makes a mistake in that minute, the old one comes back by itself. A version that got its `OK` is also used after a restart, as long as it is newer than the one in `mods`.
 
@@ -132,9 +134,9 @@ The game looks once a second. It changes when nothing is half done: the bot stan
 | `/live` | Shows which version is in |
 | `/live back schematicpilot` | Goes back to the one before |
 
-Still a restart: a new key, a change to `pilotlive` itself, and a new Minecraft or Fabric. Whoever can write into that folder decides what the game runs, just as with the `mods` folder. Nothing is downloaded and no port is opened. This has only been played on macOS so far.
+Still a restart: a new key, a new picture or translation, a change to `pilotlive` itself, and a new Minecraft or Fabric. Whoever can write into that folder decides what the game runs, just as with the `mods` folder. Nothing is downloaded and no port is opened. This has only been played on macOS so far.
 
-For whoever changes the code: hook into the game only through `Host` in `SchematicPilotClient.begin`. A job that can go on in another version says so in `Task.resumes`. Classes of the other mods come from `Live.type` and are never kept.
+For whoever changes the code: hook into the game only through `Host` in the `begin` of the `...Client` class. A job that can go on in another version says so in `Task.resumes`. Classes of the other mods come from `Live.type` and are never kept.
 
 ## Good to know
 
