@@ -88,6 +88,11 @@ final class Dive {
 	}
 
 	/** What lies under water comes up very slowly, so it fetches that from down there. Returns true while it does. */
+	/** What it could not get at a while ago may have drifted to a better place. */
+	void forget() {
+		skipped.clear();
+	}
+
 	boolean loot(Item what) {
 		return loot(what, false);
 	}

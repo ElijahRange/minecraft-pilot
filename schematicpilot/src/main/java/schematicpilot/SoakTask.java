@@ -61,6 +61,9 @@ final class SoakTask extends Task {
 	private static final int AT_A_TIME = 64;
 	private static final int RISES = 40;
 	private static final int RISEN = 200;
+	/** For the last of all there is nothing to go on with instead, so it takes its time. */
+	private static final int LAST_LIMIT = 800;
+	private static final int LAST_FAR = 14;
 	private static final int FETCH_LIMIT = 400;
 
 	SoakTask(Pilot pilot, Supply.Batch batch) {
@@ -357,14 +360,23 @@ final class SoakTask extends Task {
 			hold();
 			return;
 		}
-		if (count() < had + out && !collecting() && dive.loot(hard, true)) {
+		// At the very end it goes by what is still drifting about, not by what it has reckoned.
+		boolean last = pool != null && bag.count(s -> s.is(powder)) == 0;
+		boolean due = count() < had + out || last && count() < goal && ticks <= LAST_LIMIT && adrift(LAST_FAR) > 0;
+		if (due && last && ticks % RISEN == 0) {
+			dive.forget();
+		}
+		if (due && !collecting() && dive.loot(hard, true)) {
 			walker.cancel();
 			return;
 		}
-		if (count() < had + out && (collect(s -> s.is(hard), 8) || ticks <= RISES || ticks <= FETCH_LIMIT && swims())) {
+		if (due && (collect(s -> s.is(hard), last ? LAST_FAR : 8) || ticks <= RISES || ticks <= (last ? LAST_LIMIT : FETCH_LIMIT) && adrift(last ? LAST_FAR : 8) > 0)) {
 			return;
 		}
 		walker.cancel();
+		if (last && count() < goal) {
+			Pilot.debug("hardening leaves " + adrift(32) + " behind after " + ticks + " ticks, " + (had + out - count()) + " short of what it reckoned");
+		}
 		out = 0;
 		if (pool != null && (goal <= count() || bag.count(s -> s.is(powder)) == 0)) {
 			finish(goal <= count() ? "Done: hardened " + (count() - before) + " " + Rules.name(hard) + "." : "Ran out of " + Rules.name(powder) + ".");
@@ -396,8 +408,10 @@ final class SoakTask extends Task {
 		enter(around(terrain.feet()).size() >= ENOUGH ? Step.PLACE : Step.GO);
 	}
 
-	private boolean swims() {
-		return !terrain.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, terrain.player.getBoundingBox().inflate(8), e -> e.isAlive() && e.getItem().is(hard)).isEmpty();
+	/** So many still lie or float around here. */
+	private int adrift(int far) {
+		return terrain.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, terrain.player.getBoundingBox().inflate(far), e -> e.isAlive() && e.getItem().is(hard)).stream()
+				.mapToInt(e -> e.getItem().getCount()).sum();
 	}
 
 	/** In the water it dives for it. Only when that has come to nothing it tries this way. */
