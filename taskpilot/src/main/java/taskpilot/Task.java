@@ -1,5 +1,7 @@
 package taskpilot;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -70,6 +72,22 @@ abstract class Task {
 	abstract void tick();
 
 	abstract String status();
+
+	/**
+	 * What another version of the mod needs to go on with this job, or null when it can't, or not at this moment. Only types of Java and of
+	 * the game: the other version has classes of its own.
+	 */
+	Map<String, Object> resumes() {
+		return null;
+	}
+
+	/** The rest of what {@link #resumes} said, after the job has been made anew. */
+	void takeOver(Map<String, Object> left) { }
+
+	@SuppressWarnings("unchecked")
+	static <T> Set<T> set(Map<String, Object> left, String name) {
+		return left.get(name) instanceof Set<?> known ? new HashSet<>((Set<T>) known) : new HashSet<>();
+	}
 
 	/** Tasks that run for hours rest and heal when hurt instead of giving up early. */
 	boolean longRunning() {

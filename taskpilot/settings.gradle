@@ -10,3 +10,6 @@ pluginManagement {
 }
 
 rootProject.name = 'taskpilot'
+
+// The fixed part that lets the mod be replaced while the game runs. The jar carries it.
+includeBuild '../pilotlive'

@@ -1,5 +1,6 @@
 package taskpilot;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -177,6 +178,24 @@ final class MineTask extends Task {
 		String id = Bag.id(stack);
 		return id.startsWith("raw_") || Set.of("coal", "diamond", "emerald", "redstone", "lapis_lazuli", "quartz", "gold_nugget", "ancient_debris").contains(id)
 				|| id.endsWith("_ore");
+	}
+
+	/** Not in the Nether, where only this version knows the way back to the portal. */
+	@Override
+	Map<String, Object> resumes() {
+		if (nether || packer.busy() || target != null || settle > 0 || hunt != null && hunt.busy()) {
+			return null;
+		}
+		return new HashMap<>(Map.of("job", "mine", "ore", ore, "wanted", wanted, "gained", mined, "xray", hunt != null, "heading", heading, "ignored", new HashSet<>(ignored), "been", new HashSet<>(been)));
+	}
+
+	@Override
+	void takeOver(Map<String, Object> left) {
+		mined = (Integer) left.get("gained");
+		heading = (Direction) left.get("heading");
+		shift = heading.getClockWise();
+		ignored.addAll(Task.<BlockPos>set(left, "ignored"));
+		been.addAll(Task.<BlockPos>set(left, "been"));
 	}
 
 	@Override

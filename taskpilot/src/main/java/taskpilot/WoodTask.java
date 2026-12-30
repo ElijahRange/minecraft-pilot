@@ -77,6 +77,8 @@ final class WoodTask extends Task {
 	private static final int SAPLING_TRIES = 3;
 
 	private final int wanted;
+	/** Another version has begun this. Its count goes on. */
+	private boolean resumed;
 	private int startCount;
 	private int gained;
 	/** The most boxes it has had at once. */
@@ -177,6 +179,23 @@ final class WoodTask extends Task {
 			inside += Packer.box(stack) ? Packer.inside(stack, WoodTask::log) : 0;
 		}
 		return inside;
+	}
+
+	@Override
+	Map<String, Object> resumes() {
+		if (stage != Stage.FIND || packing() || !grounded()) {
+			return null;
+		}
+		return new HashMap<>(Map.of("job", "wood", "wanted", wanted, "gained", gained(), "own", new HashSet<>(brought), "ignored", new HashSet<>(ignored), "packed", packed));
+	}
+
+	@Override
+	void takeOver(Map<String, Object> left) {
+		resumed = true;
+		gained = (Integer) left.get("gained");
+		packed = (Boolean) left.get("packed");
+		brought.addAll(Task.<String>set(left, "own"));
+		ignored.addAll(Task.<BlockPos>set(left, "ignored"));
 	}
 
 	private int gained() {
@@ -310,9 +329,9 @@ final class WoodTask extends Task {
 				if (packer != null && packer.recover()) {
 					return;
 				}
-				startCount = logs();
+				startCount = logs() - gained;
 				boxes = bag.count(Packer::box);
-				for (int i = 0; i < 36; i++) {
+				for (int i = 0; i < 36 && !resumed; i++) {
 					brought.add(Bag.id(terrain.player.getInventory().getItem(i)));
 				}
 				collectNow(LANDS);

@@ -94,6 +94,15 @@ final class Packer {
 	/** A box that is still standing there, for when a job ends halfway. */
 	private static BlockPos standing;
 
+	/** For another version, which has to know of it. */
+	static BlockPos left() {
+		return standing;
+	}
+
+	static void left(BlockPos pos) {
+		standing = pos;
+	}
+
 	private final Pilot pilot;
 	private final Terrain terrain;
 	private final Bag bag;

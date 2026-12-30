@@ -39,6 +39,7 @@ final class Version implements Host {
 	final List<Consumer<GuiGraphicsExtractor>> hud = new ArrayList<>();
 	/** It has worked for a minute, so it may come back after a restart. */
 	boolean proven;
+	boolean trial;
 	/** The first mistake it reported since somebody looked. */
 	volatile Throwable failure;
 
@@ -96,6 +97,11 @@ final class Version implements Host {
 	@Override
 	public void hud(Consumer<GuiGraphicsExtractor> draw) {
 		hud.add(draw);
+	}
+
+	@Override
+	public boolean onTrial() {
+		return trial;
 	}
 
 	@Override

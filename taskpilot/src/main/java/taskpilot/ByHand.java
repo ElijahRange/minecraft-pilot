@@ -24,6 +24,18 @@ final class ByHand {
 
 	private ByHand() { }
 
+	/** Another version may have changed the setting meanwhile. */
+	static void again() {
+		on = Tricks.setting(SETTING);
+		looked = false;
+	}
+
+	/** For another version. The player's own speed comes back. */
+	static void letGo() {
+		end();
+		tricks = null;
+	}
+
 	static boolean on() {
 		return on;
 	}

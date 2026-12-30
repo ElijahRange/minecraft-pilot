@@ -111,6 +111,11 @@ final class ChunkTask extends Task {
 	/** TO_STAIRS and REMOVE_STAIRS are for stairs inside the pit, UP and EXTEND for the staircase beside it, TO_BASE for chests down in the wall. */
 	private enum Stage { CLEAR, DESCEND, TO_STAIRS, UP, EXTEND, TO_BASE, SUPPLY, TO_BED, CLAIM, BACK, REMOVE_STAIRS, LEAVE }
 
+	/** Digging, and not on a way to somewhere or at a box. */
+	boolean steady() {
+		return stage == Stage.CLEAR && !packer.busy();
+	}
+
 	private enum Kind { FILL, STEP, MEND, DIG }
 
 	/**

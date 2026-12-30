@@ -24,6 +24,16 @@ final class Awake {
 
 	private Awake() { }
 
+	/** Another version may have changed the setting meanwhile. */
+	static void again() {
+		on = Tricks.setting(SETTING);
+	}
+
+	/** The next sneak on the spot is still to be ended. */
+	static boolean ducked() {
+		return ducked;
+	}
+
 	static boolean on() {
 		return on;
 	}

@@ -1,5 +1,6 @@
 package taskpilot;
 
+import java.util.HashMap;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -69,7 +70,7 @@ final class SandTask extends Task {
 	private enum Stage { START, CHOOSE, DIG, COLLECT, END }
 
 	private final int wanted;
-	private final BlockPos start;
+	private BlockPos start;
 	private final Desert desert;
 	private final Wave waves;
 	private final Keepout keepout;
@@ -242,6 +243,24 @@ final class SandTask extends Task {
 		return inside;
 	}
 
+	@Override
+	Map<String, Object> resumes() {
+		if (stage != Stage.CHOOSE && stage != Stage.DIG || packer.busy()) {
+			return null;
+		}
+		return new HashMap<>(Map.of("job", "sand", "wanted", wanted, "gained", gained(), "own", new HashSet<>(own), "start", start, "givenUp", new HashSet<>(givenUp), "packed", packed));
+	}
+
+	@Override
+	void takeOver(Map<String, Object> left) {
+		gained = (Integer) left.get("gained");
+		packed = (Boolean) left.get("packed");
+		start = (BlockPos) left.get("start");
+		own.clear();
+		own.addAll(Task.<String>set(left, "own"));
+		givenUp.addAll(Task.<BlockPos>set(left, "givenUp"));
+	}
+
 	private int gained() {
 		// While a box stands somewhere, what is in it is missing.
 		if (stage != Stage.START && !packer.busy()) {
@@ -322,7 +341,7 @@ final class SandTask extends Task {
 			case START -> {
 				// A box from last time is no sand of this time.
 				if (!packer.recover()) {
-					startCount = bag.count(SandTask::sand) + inBoxes();
+					startCount = bag.count(SandTask::sand) + inBoxes() - gained;
 					boxes = bag.count(Packer::box);
 					stage = Stage.CHOOSE;
 				}

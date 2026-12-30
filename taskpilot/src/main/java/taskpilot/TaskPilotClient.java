@@ -3,6 +3,7 @@ package taskpilot;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -16,14 +17,17 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
-public class TaskPilotClient implements ClientModInitializer {
+import pilotlive.Host;
+import pilotlive.Live;
+import pilotlive.Work;
+
+/** Hooks into the game only in {@link #begin}, so that another version can take over while it runs. */
+public class TaskPilotClient implements ClientModInitializer, Work {
 	/** What twelve shulker boxes hold. */
 	private static final int MAX_LOGS = 20736;
 	private static final String[] HELP = {
@@ -52,11 +56,15 @@ public class TaskPilotClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		KeyMapping stopKey = KeyMappingHelper.registerKeyMapping(
-				new KeyMapping("key.taskpilot.stop", InputConstants.KEY_K, KeyMapping.Category.MISC));
-		KeyMapping breakKey = KeyMappingHelper.registerKeyMapping(
-				new KeyMapping("key.taskpilot.fastbreak", InputConstants.KEY_N, KeyMapping.Category.MISC));
-		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+		Live.run("taskpilot", this);
+	}
+
+	@Override
+	public void begin(Host host) {
+		Pilot.host = host;
+		KeyMapping stopKey = host.key("key.taskpilot.stop", InputConstants.KEY_K);
+		KeyMapping breakKey = host.key("key.taskpilot.fastbreak", InputConstants.KEY_N);
+		host.startTick(mc -> {
 			while (stopKey.consumeClick()) {
 				Pilot.stop("Stopped.");
 			}
@@ -66,12 +74,37 @@ public class TaskPilotClient implements ClientModInitializer {
 			Pilot.onTick(mc);
 			ByHand.begin(mc);
 		});
-		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+		host.endTick(mc -> {
 			ByHand.end();
 			Pilot.afterTick(mc);
 			Awake.tick(mc);
 		});
-		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(commands()));
+		host.commands(TaskPilotClient::commands);
+	}
+
+	// ---- Another version of this mod, while the game runs
+
+	@Override
+	public boolean calm(Minecraft mc) {
+		return Pilot.calm(mc);
+	}
+
+	@Override
+	public Map<String, Object> handOver(Minecraft mc) {
+		return Pilot.handOver(mc);
+	}
+
+	@Override
+	public void takeOver(Minecraft mc, Map<String, Object> left) {
+		ByHand.again();
+		Awake.again();
+		Pilot.takeOver(mc, left);
+	}
+
+	@Override
+	public void end() {
+		Pilot.host = null;
+		EndMap.end();
 	}
 
 	private static LiteralArgumentBuilder<FabricClientCommandSource> commands() {

@@ -145,6 +145,7 @@ final class Slot {
 		}
 		if (probation > 0 && --probation == 0) {
 			now.proven = true;
+			now.trial = false;
 			keep(now.sum);
 			say(mc, "OK", title + " " + now.name + " has worked for a minute without a mistake.");
 		}
@@ -337,6 +338,7 @@ final class Slot {
 		before = onTrial ? now : null;
 		now = to;
 		probation = onTrial ? PROBATION : 0;
+		now.trial = onTrial;
 		if (last != null && last != to) {
 			last.work.end();
 		}

@@ -1,5 +1,7 @@
 package taskpilot;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -192,6 +194,22 @@ final class CalciteTask extends Task {
 		return bag.count(CalciteTask::calcite) + inBoxes();
 	}
 
+	@Override
+	Map<String, Object> resumes() {
+		if (!begun || packer.busy() || hunt.busy() || settle > 0) {
+			return null;
+		}
+		return new HashMap<>(Map.of("job", "calcite", "wanted", wanted, "gained", gained(), "own", new HashSet<>(own), "packed", packed));
+	}
+
+	@Override
+	void takeOver(Map<String, Object> left) {
+		gained = (Integer) left.get("gained");
+		packed = (Boolean) left.get("packed");
+		own.clear();
+		own.addAll(Task.<String>set(left, "own"));
+	}
+
 	private int gained() {
 		// While a box stands somewhere, what is in it is missing.
 		if (begun && !packer.busy()) {
@@ -273,7 +291,7 @@ final class CalciteTask extends Task {
 			if (packer.recover()) {
 				return;
 			}
-			brought = total();
+			brought = total() - gained;
 			boxes = bag.count(Packer::box);
 			begun = true;
 		}

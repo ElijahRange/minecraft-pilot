@@ -1,5 +1,7 @@
 package taskpilot;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -74,6 +76,22 @@ final class AreaTask extends Task {
 		rank = area.done() - 1;
 		nextChunk();
 		emptying = chunk == null && supplies != null && supplies.leftovers();
+	}
+
+	/** What is dug can be seen in the world, so where it lies is enough. A trip to the chests is over soon. */
+	@Override
+	Map<String, Object> resumes() {
+		if (visiting || emptying || chunk == null || chunk.result() != null || !chunk.steady()) {
+			return null;
+		}
+		return new HashMap<>(Map.of("job", "area", "area", new int[] {area.minX, area.minZ, area.size, area.countX, area.countZ, area.bottom}, "bed", bedClaimed));
+	}
+
+	static AreaTask again(Pilot pilot, Map<String, Object> left) {
+		int[] a = (int[]) left.get("area");
+		AreaTask task = new AreaTask(pilot, new Area(a[0], a[1], a[2], a[3], a[4], a[5]));
+		task.bedClaimed = (Boolean) left.get("bed");
+		return task;
 	}
 
 	boolean emptying() {

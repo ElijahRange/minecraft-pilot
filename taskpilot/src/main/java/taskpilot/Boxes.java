@@ -41,6 +41,11 @@ final class Boxes {
 	private static int answer;
 	private static final int MOST_LAG = 60;
 
+	/** The server still owes an answer to a click on a box. */
+	static boolean waits() {
+		return asked + late > 0;
+	}
+
 	private final Minecraft mc;
 	private final LocalPlayer player;
 	private final Terrain terrain;

@@ -40,4 +40,7 @@ public interface Host {
 
 	/** The version caught a mistake of its own. In its first minute the one before comes back then. */
 	void failed(Throwable error);
+
+	/** It is in its first minute, so after a mistake it only has to let go. The one before sees to the rest. Since level 2. */
+	boolean onTrial();
 }

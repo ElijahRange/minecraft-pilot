@@ -140,6 +140,11 @@ final class EndMap {
 	}
 
 	/** Runs something with the map of a seed, away from the game's own thread. */
+	/** Another version of the mod has taken over. */
+	static void end() {
+		WORK.shutdownNow();
+	}
+
 	static <T> CompletableFuture<T> ask(long seed, Function<EndMap, T> question) {
 		return CompletableFuture.supplyAsync(() -> {
 			try {

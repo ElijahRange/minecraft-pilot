@@ -9,7 +9,7 @@ import net.fabricmc.loader.api.FabricLoader;
 /** Where a mod signs up to be replaceable, and where the others ask for the classes of the version that is in. */
 public final class Live {
 	/** What {@link Host} and {@link Work} offer. A mod that needs more says so in its fabric.mod.json and then waits for a restart. */
-	public static final int LEVEL = 1;
+	public static final int LEVEL = 2;
 
 	static final Map<String, Slot> SLOTS = new LinkedHashMap<>();
 

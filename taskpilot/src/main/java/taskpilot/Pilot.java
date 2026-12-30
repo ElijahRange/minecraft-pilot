@@ -1,5 +1,8 @@
 package taskpilot;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -10,6 +13,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+
+import pilotlive.Host;
 
 /** Runs the current task, and stops it when the player is in danger. */
 final class Pilot {
@@ -29,6 +34,8 @@ final class Pilot {
 	private static final int FULL = 20;
 	private static final boolean DEBUG = Boolean.getBoolean("taskpilot.debug");
 
+	/** Set when the game starts, or when this version takes over. */
+	static Host host;
 	private static Pilot active;
 	private static String lastResult = "";
 	/** The player's own setting, while a task has it switched off. */
@@ -66,6 +73,7 @@ final class Pilot {
 	private static final int MENU_OPEN = 100;
 	/** The chat or the player's own bag. Somebody may be about to paste something. */
 	private static final int OTHER_OPEN = 1200;
+	private boolean fighting;
 	private int eating;
 	private int resting;
 	private int watched;
@@ -176,6 +184,88 @@ final class Pilot {
 			say(pilot.mc, Packer.reminder());
 		}
 		return true;
+	}
+
+	// ---- Another version of this mod, while the game runs
+
+	/** Nothing in the air, nothing open, nobody to fight, and a job that can go on elsewhere. */
+	static boolean calm(Minecraft mc) {
+		if (Comeback.active() || descent != null || landing != null || Awake.ducked() || Boxes.waits()) {
+			return false;
+		}
+		Pilot pilot = active;
+		if (pilot == null) {
+			return watching == null || !watching.buried.busy();
+		}
+		return pilot.player == mc.player && mc.level == pilot.terrain.level && !pilot.player.isDeadOrDying() && pilot.player.onGround() && !pilot.player.isUsingItem() && !pilot.player.isSleeping()
+				&& !pilot.player.isPassenger() && pilot.player.containerMenu == pilot.player.inventoryMenu && !pilot.boxes.isOpen() && !pilot.wings.busy() && !pilot.buried.busy()
+				&& pilot.shelter.status() == null && !pilot.fighting && pilot.resting == 0 && pilot.eating == 0 && pilot.task.resumes() != null;
+	}
+
+	private static void letGoQuietly(Minecraft mc) {
+		if (active != null) {
+			active.letGo();
+		}
+		Comeback.forget();
+		watching = null;
+		restorePause(mc);
+	}
+
+	static Map<String, Object> handOver(Minecraft mc) {
+		Map<String, Object> left = new HashMap<>();
+		Map<String, Object> job = active == null ? null : active.task.resumes();
+		if (job != null) {
+			left.putAll(job);
+			left.put("placed", new HashSet<>(active.terrain.placed));
+		}
+		letGoQuietly(mc);
+		ByHand.letGo();
+		// Neither may be null in a map that others look through.
+		if (Packer.left() != null) {
+			left.put("box", Packer.left());
+		}
+		if (Vault.left() != null) {
+			left.put("chest", Vault.left());
+		}
+		left.put("last", lastResult);
+		left.put("busy", job != null);
+		return left;
+	}
+
+	static void takeOver(Minecraft mc, Map<String, Object> left) {
+		Packer.left((BlockPos) left.get("box"));
+		Vault.left((BlockPos) left.get("chest"));
+		landing = null;
+		descent = null;
+		watching = null;
+		lastResult = left.get("last") instanceof String last ? last : "";
+		if (!(left.get("job") instanceof String job)) {
+			return;
+		}
+		if (mc.player == null || mc.level == null) {
+			throw new IllegalStateException("There is no world to go on in.");
+		}
+		carryOn(mc, pilot -> {
+			pilot.terrain.placed.addAll(Task.<BlockPos>set(left, "placed"));
+			Task task = switch (job) {
+				case "area" -> AreaTask.again(pilot, left);
+				case "wood" -> new WoodTask(pilot, (Integer) left.get("wanted"), true);
+				case "calcite" -> new CalciteTask(pilot, (Integer) left.get("wanted"));
+				case "sand" -> new SandTask(pilot, (Integer) left.get("wanted"));
+				case "mine" -> new MineTask(pilot, (String) left.get("ore"), (Integer) left.get("wanted"), (Boolean) left.get("xray"));
+				default -> throw new IllegalStateException("This version doesn't know the job " + job + ".");
+			};
+			task.takeOver(left);
+			return task;
+		});
+		if (!(active.task instanceof AreaTask)) {
+			active.terrain.extraBreakable = active.task.breakable();
+		}
+		String problem = active.task instanceof AreaTask area ? area.problem() : active.task.check();
+		if (problem != null) {
+			letGoQuietly(mc);
+			throw new IllegalStateException(problem);
+		}
 	}
 
 	private void letGo() {
@@ -367,6 +457,14 @@ final class Pilot {
 			System.out.println("[TaskPilot] stopped by an error");
 			e.printStackTrace(System.out);
 			watching = null;
+			if (host != null) {
+				host.failed(e);
+				if (host.onTrial()) {
+					// The version before takes the job back in a moment. Nobody has to leave the world for that.
+					letGoQuietly(mc);
+					return;
+				}
+			}
 			String reason = e instanceof LinkageError ? "Stopped: the mod's file changed while the game was open. Restart Minecraft."
 					: "Stopped by an error in the mod: " + e + ". The details are in the game log.";
 			if (pilot == null) {
@@ -506,7 +604,7 @@ final class Pilot {
 			ticks++;
 			return;
 		}
-		boolean fighting = !alone && !shelter.dugIn() && !shelter.up() && !shelter.swarmed(task) && guard.tick(shelter.needed(task));
+		fighting = !alone && !shelter.dugIn() && !shelter.up() && !shelter.swarmed(task) && guard.tick(shelter.needed(task));
 		if (alone || !fighting && !shelter.tick(task) && !eat() && !rest()) {
 			task.tick();
 		}

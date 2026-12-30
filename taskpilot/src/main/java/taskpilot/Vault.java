@@ -31,6 +31,15 @@ final class Vault {
 	/** One that is still standing there, for when a job ends halfway. */
 	private static BlockPos standing;
 
+	/** For another version, which has to know of it. */
+	static BlockPos left() {
+		return standing;
+	}
+
+	static void left(BlockPos pos) {
+		standing = pos;
+	}
+
 	private final Pilot pilot;
 	private final Task task;
 	private final Terrain terrain;
