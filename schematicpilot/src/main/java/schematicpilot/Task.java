@@ -83,6 +83,16 @@ abstract class Task {
 		return null;
 	}
 
+	/** Asked every few seconds once it has ended with something missing: how to go on, when some of that has come, or null. */
+	java.util.function.Function<Pilot, Task> again() {
+		return null;
+	}
+
+	/** What it could go on with, for the player to read, or null. */
+	String waitsFor() {
+		return null;
+	}
+
 	/** Something of the player's own that still stands somewhere when the task ends, or null. */
 	String leftBehind() {
 		return null;

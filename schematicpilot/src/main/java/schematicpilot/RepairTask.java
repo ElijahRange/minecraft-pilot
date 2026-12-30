@@ -30,6 +30,9 @@ final class RepairTask extends Task {
 	private final boolean part;
 	private final String why;
 	private final Mender mender;
+	/** A build that has run out of things to do. It goes on as soon as it can. */
+	private Task waiting;
+	private java.util.function.Function<Pilot, Task> next;
 	private boolean begun;
 	private int ticks;
 	private int quiet;
@@ -50,6 +53,30 @@ final class RepairTask extends Task {
 	/** Everything, because the player says so. */
 	static RepairTask all(Pilot pilot) {
 		return new RepairTask(pilot, Mender.Order.all(), false, "");
+	}
+
+	/** For the time in which a build waits for something, or null when there is nothing to repair or nobody to do it. */
+	static RepairTask meanwhile(Pilot pilot, Task waiting) {
+		RepairTask repair = new RepairTask(pilot, Mender.Order.all(), false, "");
+		repair.waiting = waiting;
+		return Mending.on() && repair.check() == null && repair.order.due(pilot.terrain.player).stream().anyMatch(s -> Mending.part(s) < WORTH_IT) ? repair : null;
+	}
+
+	private static final double WORTH_IT = 0.5;
+
+	@Override
+	java.util.function.Function<Pilot, Task> followedBy() {
+		return next;
+	}
+
+	@Override
+	java.util.function.Function<Pilot, Task> again() {
+		return waiting == null ? null : waiting.again();
+	}
+
+	@Override
+	String waitsFor() {
+		return waiting == null ? null : waiting.waitsFor();
 	}
 
 	/** Part of a build. why: begins a sentence, such as "My elytra is too worn for the long way to the shroomlight". */
@@ -93,10 +120,10 @@ final class RepairTask extends Task {
 		return true;
 	}
 
-	/** Part of a build it can't be, that one goes on as a whole. */
+	/** Behind one that only fills the time until a build can go on, there is that build. It finds out by itself what it still lacks. */
 	@Override
 	String resumes() {
-		return order == null ? null : "repair";
+		return order == null ? null : waiting != null ? "build" : "repair";
 	}
 
 	@Override
@@ -132,6 +159,14 @@ final class RepairTask extends Task {
 			return;
 		}
 		ticks++;
+		if (waiting != null && ticks % Pilot.LOOK_AGAIN == 0) {
+			next = waiting.again();
+			if (next != null) {
+				mender.order(null);
+				finish("There is something new to build with, so I go on.");
+				return;
+			}
+		}
 		int now = order.missing(terrain.player);
 		if (now < missing) {
 			quiet = 0;

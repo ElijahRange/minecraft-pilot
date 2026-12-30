@@ -2699,6 +2699,55 @@ final class BuildTask extends Task {
 		return offTo == null ? null : p -> new PortalTask(p, abroad.gate, pilot.site, q -> new ErrandTask(q, offTo), trip());
 	}
 
+	/** What was missing at the end, and how much of that and of what it is made of there was in the bag. */
+	private Map<Item, Integer> lacked = Map.of();
+	private final Map<Item, Integer> hadThen = new HashMap<>();
+	private int usesThen;
+	private int broughtBefore;
+	/** Monsters leave these, so they don't mean that somebody has brought something. */
+	private static final Set<String> LEFT_BY_MONSTERS = Set.of("string", "bone", "arrow", "gunpowder", "rotten_flesh", "spider_eye", "ender_pearl", "redstone", "stick", "glowstone_dust",
+			"sugar", "glass_bottle", "iron_ingot", "potato", "carrot", "slime_ball", "phantom_membrane", "copper_ingot");
+
+	private void remember(Map<Item, Integer> lacking) {
+		lacked = lacking;
+		hadThen.clear();
+		Set<Item> useful = new HashSet<>(lacking.keySet());
+		for (int deep = 0; deep < 3; deep++) {
+			for (Item item : List.copyOf(useful)) {
+				for (Recipes.Recipe recipe : Recipes.all().getOrDefault(item, List.of())) {
+					recipe.grid().stream().filter(java.util.Objects::nonNull).forEach(i -> useful.addAll(i.items()));
+				}
+			}
+		}
+		useful.removeIf(i -> !lacking.containsKey(i) && (LEFT_BY_MONSTERS.contains(Rules.name(i)) || Bag.scaffold(new ItemStack(i)) || terrain.natural(Block.byItem(i).defaultBlockState())));
+		useful.remove(Items.AIR);
+		useful.forEach(i -> hadThen.put(i, carried(i)));
+		usesThen = pilot.wings.uses();
+		broughtBefore = 0;
+	}
+
+	@Override
+	java.util.function.Function<Pilot, Task> again() {
+		if (hadThen.isEmpty() && !complained.contains(WORN_WINGS)) {
+			return null;
+		}
+		int brought = hadThen.entrySet().stream().mapToInt(e -> Math.max(0, carried(e.getKey()) - e.getValue())).sum();
+		// Somebody may still be throwing it over.
+		boolean all = brought > 0 && brought == broughtBefore;
+		broughtBefore = brought;
+		return all || complained.contains(WORN_WINGS) && pilot.wings.uses() - usesThen > MENDED_USES ? p -> new BuildTask(p, project) : null;
+	}
+
+	private static final int MENDED_USES = 150;
+
+	@Override
+	String waitsFor() {
+		String what = lacked.entrySet().stream().sorted(Map.Entry.<Item, Integer>comparingByValue().reversed()).limit(5).map(e -> e.getValue() + " " + Rules.name(e.getKey())).collect(Collectors.joining(", "))
+				+ (lacked.size() > 5 ? " and " + (lacked.size() - 5) + " more" : "");
+		boolean worn = complained.contains(WORN_WINGS);
+		return lacked.isEmpty() ? worn ? "a mended elytra" : null : what + (worn ? ", or a mended elytra so that I can fly there myself" : "");
+	}
+
 	private boolean distant(Item item) {
 		return supply.distant.contains(item);
 	}
@@ -8345,6 +8394,7 @@ final class BuildTask extends Task {
 			if (!unseen.isEmpty()) {
 				lines.add(unseen.size() + " positions are too far away to check from here. Go closer and type /builder start again.");
 			}
+			remember(lacking);
 			lacking.forEach((item, count) -> lines.add("Still needs " + count + " " + Rules.name(item)
 					+ (cannotGet.containsKey(item) ? ": " + cannotGet.get(item) : "") + "."));
 			impossible.forEach((name, count) -> lines.add(name.startsWith("nether_portal") ? "Light the portal yourself, with flint and steel."
