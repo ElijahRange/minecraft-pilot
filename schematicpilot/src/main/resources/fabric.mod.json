@@ -15,6 +15,17 @@
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~26.4.1",
 		"java": ">=25",
-		"fabric-api": "*"
+		"fabric-api": "*",
+		"pilotlive": ">=1.0.0"
+	},
+	"breaks": {
+		"taskpilot": "<1.13.1",
+		"pilotmenu": "<1.3.1"
+	},
+	"custom": {
+		"pilotlive": {
+			"work": "schematicpilot.SchematicPilotClient",
+			"level": 1
+		}
 	}
 }

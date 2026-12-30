@@ -5,6 +5,7 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 
@@ -16,16 +17,10 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
-import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -35,7 +30,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
-public class SchematicPilotClient implements ClientModInitializer {
+import pilotlive.Host;
+import pilotlive.Live;
+import pilotlive.Work;
+
+public class SchematicPilotClient implements ClientModInitializer, Work {
 	/** Further than this a position is more likely a mistake than a walk to take. */
 	private static final double MAX_AWAY = 500;
 	private static final double MAX_FLIGHT = 12000;
@@ -66,9 +65,14 @@ public class SchematicPilotClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
-		KeyMapping stopKey = KeyMappingHelper.registerKeyMapping(
-				new KeyMapping("key.schematicpilot.stop", InputConstants.KEY_J, KeyMapping.Category.MISC));
-		ClientTickEvents.START_CLIENT_TICK.register(mc -> {
+		Live.run("schematicpilot", this);
+	}
+
+	@Override
+	public void begin(Host host) {
+		Pilot.host = host;
+		KeyMapping stopKey = host.key("key.schematicpilot.stop", InputConstants.KEY_J);
+		host.startTick(mc -> {
 			while (stopKey.consumeClick()) {
 				Pilot.stop("Stopped.");
 			}
@@ -86,15 +90,60 @@ public class SchematicPilotClient implements ClientModInitializer {
 			Project.watch(mc);
 			Preview.onTick(mc);
 		});
-		ClientTickEvents.END_CLIENT_TICK.register(Pilot::afterTick);
-		ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> Pilot.stop("Stopped because the game closed."));
-		// The game does not tell key bindings about keys pressed while a chest or crafting window is open.
-		ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
-			if (screen instanceof AbstractContainerScreen<?>) {
-				ScreenKeyboardEvents.allowKeyPress(screen).register((window, key) -> !stopKey.matches(key) || !Pilot.stopInWindow());
+		host.endTick(Pilot::afterTick);
+		host.stopping(mc -> Pilot.stop("Stopped because the game closed."));
+		host.windowKey(key -> !stopKey.matches(key) || !Pilot.stopInWindow());
+		host.commands(SchematicPilotClient::commands);
+	}
+
+	// ---- Another version of this mod, while the game runs
+
+	@Override
+	public boolean calm(Minecraft mc) {
+		return Pilot.calm(mc);
+	}
+
+	@Override
+	public Map<String, Object> handOver(Minecraft mc) {
+		return Pilot.handOver(mc);
+	}
+
+	@Override
+	public void takeOver(Minecraft mc, Map<String, Object> job) {
+		if (mc.level != null) {
+			Project.again(mc);
+		}
+		Helper.again();
+		Object what = job.get("job");
+		if (what == null) {
+			return;
+		}
+		Project project = Project.current(mc);
+		Recovery.reset();
+		Pilot.start(mc, pilot -> switch ((String) what) {
+			case "build" -> {
+				String problem = project.problem(mc);
+				if (problem != null) {
+					throw new IllegalStateException(problem);
+				}
+				BuildTask build = new BuildTask(pilot, project);
+				build.takeOver(job);
+				yield build;
 			}
-		});
-		ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) -> dispatcher.register(commands()));
+			case "repair" -> RepairTask.all(pilot);
+			case "watch" -> new WatchTask(pilot);
+			default -> throw new IllegalStateException("This version doesn't know the job " + what + ".");
+		}, true);
+		if (!Pilot.goesOn()) {
+			throw new IllegalStateException(Pilot.lastResult());
+		}
+	}
+
+	@Override
+	public void end() {
+		Pilot.host = null;
+		Atlas.end();
+		Helper.end();
 	}
 
 	/** Runs a command, and turns a mistake in this mod into a message instead of a crash. */

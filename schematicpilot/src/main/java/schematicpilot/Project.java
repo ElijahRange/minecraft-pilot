@@ -145,6 +145,20 @@ final class Project {
 	/** The world that chests and scaffold belong to. */
 	private String here = "";
 
+	/** Reads everything again, because another version of the mod has been at it. A schematic whose file is gone is only left in here. */
+	static void again(Minecraft mc) {
+		Project old = current;
+		if (old == null) {
+			return;
+		}
+		current = null;
+		Project fresh = current(mc);
+		if (old.schematic != null && java.util.Objects.equals(old.saved.file, fresh.saved.file) && fresh.gone(mc)) {
+			fresh.schematic = old.schematic;
+			fresh.stamp = old.stamp;
+		}
+	}
+
 	static Project current(Minecraft mc) {
 		if (current == null) {
 			current = new Project();

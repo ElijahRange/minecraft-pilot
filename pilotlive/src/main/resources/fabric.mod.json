@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "pilotlive",
+	"version": "${version}",
+	"name": "Pilot Live",
+	"description": "The fixed part of the Pilot mods. It lets their code be replaced while the game runs. Type /live in game.",
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"pilotlive.PilotLive"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

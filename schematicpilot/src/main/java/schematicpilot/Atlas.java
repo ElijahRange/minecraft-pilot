@@ -73,6 +73,11 @@ final class Atlas {
 		thread.setDaemon(true);
 		return thread;
 	});
+	/** This version of the mod is not used any more. */
+	static void end() {
+		WORK.shutdown();
+	}
+
 	/** Only used on that thread. */
 	private static final Map<String, Atlas> known = new HashMap<>();
 

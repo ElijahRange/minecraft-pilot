@@ -63,6 +63,16 @@ final class Helper {
 		return thread;
 	}, new ThreadPoolExecutor.DiscardPolicy());
 
+	/** Another version may have written the file and carried out orders meanwhile, so it begins anew with what the project says. */
+	static void again() {
+		on = false;
+		orders.clear();
+	}
+
+	static void end() {
+		FILES.shutdown();
+	}
+
 	private record Order(int number, String command, String refused) { }
 
 	private static final Queue<Order> orders = new ConcurrentLinkedQueue<>();

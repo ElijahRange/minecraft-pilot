@@ -616,6 +616,25 @@ final class BuildTask extends Task {
 	private boolean waiting;
 	private int downs;
 	private boolean again;
+	/** Only between two pieces of work. On a trip or at a chest it would have to begin that again, maybe from another world. */
+	@Override
+	String resumes() {
+		return sub == null && pilot.mc.level.dimension() == terrain.level.dimension() && project.away(pilot.mc) < AT_THE_SITE ? "build" : null;
+	}
+
+	private static final int AT_THE_SITE = 48;
+
+	/** What it was told while it worked and what isn't in the project. */
+	Map<String, Object> handOver() {
+		return Map.of("waiting", waiting, "leave", Set.copyOf(leave));
+	}
+
+	@SuppressWarnings("unchecked")
+	void takeOver(Map<String, Object> job) {
+		waiting = Boolean.TRUE.equals(job.get("waiting"));
+		leave.addAll((Set<Item>) job.getOrDefault("leave", Set.of()));
+	}
+
 	/** Not to be fetched or made for now. */
 	private final Set<Item> leave = new HashSet<>();
 

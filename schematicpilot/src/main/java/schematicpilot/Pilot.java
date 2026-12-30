@@ -27,11 +27,16 @@ final class Pilot {
 	private static final String WRONG_MODE = "I can only build in survival mode. Change the game mode and type /builder start to carry on.";
 	private static final boolean DEBUG = Boolean.getBoolean("schematicpilot.debug");
 
+	/** The fixed part of the mod, or null in one that has been replaced for good. */
+	static pilotlive.Host host;
+
 	private static Pilot active;
 	private static String lastResult = "";
 	private static String lastSaid = "";
 	private static Method rival;
 	private static boolean rivalChecked;
+	/** The class these are from. When TaskPilot has been replaced, there is another one. */
+	private static Class<?> rivalType;
 	/** Set as well while TaskPilot is only counting down to leaving the world, which does not count as running. */
 	private static Field rivalActive;
 	private static Method rivalStop;
@@ -202,7 +207,9 @@ final class Pilot {
 			landing = pilot.tricks;
 			pilot.land();
 			keepRunning(pilot.mc, false);
-			say(pilot.mc, reason.startsWith("You died") ? reason : "I no longer keep watch.");
+			if (!reason.equals(CHANGING)) {
+				say(pilot.mc, reason.startsWith("You died") ? reason : "I no longer keep watch.");
+			}
 			return true;
 		}
 		pilot.controls.releaseAll();
@@ -213,7 +220,7 @@ final class Pilot {
 		pilot.close();
 		pilot.land();
 		pilot.task.stopped();
-		String left = pilot.mc.level == pilot.terrain.level ? pilot.task.leftBehind() : null;
+		String left = pilot.mc.level == pilot.terrain.level && !reason.equals(CHANGING) ? pilot.task.leftBehind() : null;
 		if (left != null) {
 			trouble(pilot.mc, left);
 		}
@@ -221,11 +228,46 @@ final class Pilot {
 		return true;
 	}
 
+	private static final String CHANGING = "Changing to another version of me.";
+
+	/** Whether another version of this mod can take over now without leaving anything half done. */
+	static boolean calm(Minecraft mc) {
+		if (Recovery.active() || Crossing.active() || descent != null || landing != null && !mc.player.onGround()) {
+			return false;
+		}
+		if (active == null) {
+			// Until TaskPilot is done, only this version knows how the player had the pause set.
+			return pauseSetting == null;
+		}
+		Pilot pilot = active;
+		return pilot.player == mc.player && mc.level == pilot.terrain.level && mc.player.onGround() && !mc.player.isUsingItem() && !mc.player.isSleeping() && !mc.player.isPassenger()
+				&& mc.player.containerMenu == mc.player.inventoryMenu && !Slots.loose(mc.player) && asked + late == 0 && !pilot.wings.busy()
+				&& pilot.survival.status() == null && !rivalRunning() && !rivalLeaving() && (pilot.watching || pilot.task.resumes() != null);
+	}
+
+	/** Stops without a word of an end, because it isn't one. */
+	static java.util.Map<String, Object> handOver(Minecraft mc) {
+		java.util.Map<String, Object> job = new java.util.HashMap<>();
+		if (active != null) {
+			job.put("busy", !active.watching);
+			job.put("job", active.watching ? "watch" : active.task.resumes());
+			if (active.task instanceof BuildTask build) {
+				job.putAll(build.handOver());
+			}
+			stop(CHANGING);
+		}
+		return job;
+	}
+
+	static boolean goesOn() {
+		return active != null;
+	}
+
 	/** The last word on a job. */
 	static void report(Minecraft mc, String result) {
 		keepRunning(mc, false);
 		lastResult = result;
-		say(mc, result, result.startsWith("Done") ? Helper.DONE : result.startsWith("You died") ? Helper.DIED : Helper.STOPPED);
+		say(mc, result, result.equals(CHANGING) ? Helper.SAID : result.startsWith("Done") ? Helper.DONE : result.startsWith("You died") ? Helper.DIED : Helper.STOPPED);
 	}
 
 	/** A station has clicked on its block. */
@@ -384,10 +426,12 @@ final class Pilot {
 	}
 	/** Whether the TaskPilot mod is installed and pressing keys at the moment. */
 	private static boolean rivalRunning() {
-		if (!rivalChecked) {
+		Class<?> live = pilotlive.Live.type("taskpilot.Pilot");
+		if (!rivalChecked || live != null && live != rivalType) {
 			rivalChecked = true;
 			try {
-				Class<?> pilot = Class.forName("taskpilot.Pilot");
+				Class<?> pilot = live != null ? live : Class.forName("taskpilot.Pilot");
+				rivalType = pilot;
 				rival = pilot.getDeclaredMethod("running");
 				rival.setAccessible(true);
 				rivalStop = pilot.getDeclaredMethod("stop", String.class);
@@ -537,6 +581,9 @@ final class Pilot {
 			System.out.println("[SchematicPilot] stopped by an error");
 			e.printStackTrace(System.out);
 			Helper.error(mc, e);
+			if (host != null) {
+				host.failed(e);
+			}
 			stop(e instanceof LinkageError ? "Stopped: the mod's file changed while the game was open. Restart Minecraft."
 					: "Stopped by an error in the mod: " + e + ". The details are in the game log.");
 		}

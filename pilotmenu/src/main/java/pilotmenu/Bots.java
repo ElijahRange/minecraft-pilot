@@ -64,6 +64,9 @@ final class Bots {
 	}
 
 	static String version(Side side) {
+		if (live("pilotlive:version", side.id) instanceof String version) {
+			return version;
+		}
 		return FabricLoader.getInstance().getModContainer(side.id).map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("not installed");
 	}
 
@@ -286,9 +289,18 @@ final class Bots {
 		return kept[1];
 	}
 
+	/** A bot can be replaced while the game runs. Then there are several classes by one name, and the mod that does it knows the right one. */
+	@SuppressWarnings("unchecked")
+	private static Object live(String what, String name) {
+		return FabricLoader.getInstance().getObjectShare().get(what) instanceof java.util.function.Function<?, ?> known ? ((java.util.function.Function<String, Object>) known).apply(name) : null;
+	}
+
 	private static Class<?> type(String name) {
 		if (blind) {
 			return null;
+		}
+		if (live("pilotlive:type", name) instanceof Class<?> now) {
+			return now;
 		}
 		try {
 			return Class.forName(name, false, Bots.class.getClassLoader());
@@ -310,7 +322,11 @@ final class Bots {
 			return null;
 		}
 		try {
-			Method method = METHODS.computeIfAbsent(type.getName() + "." + name + "/" + with.length, key -> {
+			String key = type.getName() + "." + name + "/" + with.length;
+			if (METHODS.containsKey(key) && METHODS.get(key).getDeclaringClass() != type) {
+				METHODS.remove(key);
+			}
+			Method method = METHODS.computeIfAbsent(key, k -> {
 				for (Method m : type.getDeclaredMethods()) {
 					// A switch has a method with the same name that sets it, which takes one more.
 					if (m.getName().equals(name) && m.getParameterCount() == with.length && !m.isSynthetic()) {

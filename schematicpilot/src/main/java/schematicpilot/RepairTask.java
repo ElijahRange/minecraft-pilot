@@ -93,6 +93,12 @@ final class RepairTask extends Task {
 		return true;
 	}
 
+	/** Part of a build it can't be, that one goes on as a whole. */
+	@Override
+	String resumes() {
+		return order == null ? null : "repair";
+	}
+
 	@Override
 	String status() {
 		String status = mender.status();

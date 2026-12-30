@@ -48,6 +48,11 @@ abstract class Task {
 
 	abstract String status();
 
+	/** The name under which another version of this mod can go on with it from this moment, or null while something is half done. */
+	String resumes() {
+		return null;
+	}
+
 	/** Tasks that run for hours rest and heal when hurt instead of giving up early. */
 	boolean longRunning() {
 		return false;

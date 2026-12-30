@@ -3,6 +3,7 @@ package taskpilot;
 import java.lang.reflect.Method;
 import java.util.EnumSet;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -84,11 +85,15 @@ final class ByHand {
 	}
 
 	/** SchematicPilot digs with the same trick and sets the speed itself. */
+	@SuppressWarnings("unchecked")
 	static boolean building() {
-		if (!looked) {
+		// SchematicPilot can be replaced while the game runs. Then the class by this name is another one.
+		Class<?> live = FabricLoader.getInstance().getObjectShare().get("pilotlive:type") instanceof java.util.function.Function<?, ?> type
+				&& ((java.util.function.Function<String, Object>) type).apply("schematicpilot.Pilot") instanceof Class<?> found ? found : null;
+		if (!looked || live != null && (builder == null || builder.getDeclaringClass() != live)) {
 			looked = true;
 			try {
-				Method running = Class.forName("schematicpilot.Pilot").getDeclaredMethod("running");
+				Method running = (live != null ? live : Class.forName("schematicpilot.Pilot")).getDeclaredMethod("running");
 				running.setAccessible(true);
 				builder = running;
 			} catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
