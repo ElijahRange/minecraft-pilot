@@ -2,6 +2,7 @@ package pilotmenu;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.util.Util;
 
@@ -35,6 +36,21 @@ final class Answers {
 		LINES.add(new Line(++count, Util.getMillis(), bare));
 		if (LINES.size() > KEPT) {
 			LINES.removeFirst();
+		}
+	}
+
+	/** For another version of the menu. */
+	static void handOver(Map<String, Object> left) {
+		left.put("said", LINES.stream().map(Line::text).toList());
+		left.put("saidAt", LINES.stream().map(Line::at).toList());
+	}
+
+	static void takeOver(Map<String, Object> left) {
+		if (left.get("said") instanceof List<?> said && left.get("saidAt") instanceof List<?> at && said.size() == at.size()) {
+			LINES.clear();
+			for (int i = 0; i < said.size(); i++) {
+				LINES.add(new Line(++count, (Long) at.get(i), (String) said.get(i)));
+			}
 		}
 	}
 

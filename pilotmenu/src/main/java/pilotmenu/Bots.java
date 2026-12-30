@@ -100,6 +100,25 @@ final class Bots {
 		KEPT.clear();
 	}
 
+	/** Since when each bot has been at work, for another version of the menu. */
+	static void handOver(Map<String, Object> left) {
+		Map<String, Long> since = new HashMap<>();
+		SINCE.forEach((side, at) -> since.put(side.id, at));
+		left.put("since", since);
+	}
+
+	static void takeOver(Map<String, Object> left) {
+		stale();
+		if (left.get("since") instanceof Map<?, ?> since) {
+			SINCE.clear();
+			for (Side side : Side.values()) {
+				if (since.get(side.id) instanceof Long at) {
+					SINCE.put(side, at);
+				}
+			}
+		}
+	}
+
 	static long seconds(Side side) {
 		return SINCE.containsKey(side) ? (Util.getMillis() - SINCE.get(side)) / 1000 : 0;
 	}

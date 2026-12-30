@@ -16,6 +16,10 @@ final class JobHud {
 
 	private static boolean broken;
 
+	static void again() {
+		broken = false;
+	}
+
 	/** Runs in every frame of the game, so a mistake in here only costs the sign. */
 	static void draw(GuiGraphicsExtractor g) {
 		if (broken) {
@@ -29,6 +33,7 @@ final class JobHud {
 			}
 			broken = true;
 			e.printStackTrace(System.out);
+			PilotMenuClient.failed(e);
 		}
 	}
 

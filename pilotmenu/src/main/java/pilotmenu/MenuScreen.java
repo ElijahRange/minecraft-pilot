@@ -227,6 +227,7 @@ final class MenuScreen extends Screen {
 				throw e;
 			}
 			e.printStackTrace(System.out);
+			PilotMenuClient.failed(e);
 			mc().execute(() -> {
 				if (mc().gui.screen() == this) {
 					onClose();
@@ -548,7 +549,7 @@ final class MenuScreen extends Screen {
 			box.keyPressed(event);
 			return true;
 		}
-		if (PilotMenuClient.OPEN.matches(event)) {
+		if (PilotMenuClient.open.matches(event)) {
 			onClose();
 			return true;
 		}

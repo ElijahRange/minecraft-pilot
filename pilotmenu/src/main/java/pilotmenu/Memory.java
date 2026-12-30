@@ -50,6 +50,11 @@ final class Memory {
 		return current;
 	}
 
+	/** Another version may have written the file meanwhile. */
+	static void again() {
+		current = null;
+	}
+
 	private static Path file() {
 		return FabricLoader.getInstance().getConfigDir().resolve("pilotmenu.json");
 	}

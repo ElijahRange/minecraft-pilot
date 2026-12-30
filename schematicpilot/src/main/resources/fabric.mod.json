@@ -16,7 +16,7 @@
 		"minecraft": "~26.4.1",
 		"java": ">=25",
 		"fabric-api": "*",
-		"pilotlive": ">=1.0.0"
+		"pilotlive": ">=1.1.0"
 	},
 	"breaks": {
 		"taskpilot": "<1.13.1",
