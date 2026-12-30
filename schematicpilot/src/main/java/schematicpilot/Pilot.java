@@ -256,6 +256,10 @@ final class Pilot {
 			}
 			stop(CHANGING);
 		}
+		if (mc.level != null) {
+			// The other version reads it from the file, such as what the player wore before a repair.
+			Project.current(mc).save(mc);
+		}
 		return job;
 	}
 
