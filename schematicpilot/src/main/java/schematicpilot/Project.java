@@ -50,6 +50,9 @@ final class Project {
 		boolean pours;
 		/** How it treats tools with Mending, see there. Not there means that the bag decides, as in files from before 0.5.0. */
 		String mending;
+		/** What the player wore and held before a repair, and where, as long as it is not back in its place. See Outfit. */
+		Map<String, String> wore;
+		String woreIn;
 		/** Writes a log for someone outside the game and takes orders from a file, with the number of the last one. */
 		boolean helper;
 		int helperDone;
@@ -547,6 +550,18 @@ final class Project {
 
 	void mending(Mending.Mode mode) {
 		saved.mending = mode == Mending.Mode.AUTO ? null : mode.id();
+	}
+
+	/** Null when there is nothing to put back in this world. The dimension does not matter. */
+	Map<String, String> wore(Minecraft mc) {
+		return saved.wore == null || saved.woreIn == null || !saved.woreIn.equals(place(mc)) ? null : saved.wore;
+	}
+
+	/** Saved at once, because nobody knows when the connection goes. */
+	void wore(Minecraft mc, Map<String, String> wore) {
+		saved.wore = wore;
+		saved.woreIn = wore == null ? null : place(mc);
+		save(mc);
 	}
 
 	private static final String WORKSHOP = "workshop";

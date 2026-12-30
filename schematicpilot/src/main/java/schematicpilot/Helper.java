@@ -170,7 +170,13 @@ final class Helper {
 			obey(mc, project, order);
 		}
 		if (!Pilot.running()) {
+			boolean was = low;
 			forget();
+			if (Pilot.watches()) {
+				// Nobody else would see that the player is in danger.
+				low = was;
+				health(mc);
+			}
 			return;
 		}
 		if (ticks % STATUS_EVERY == 0) {

@@ -185,7 +185,11 @@ final class SquidTask extends Task {
 	}
 
 	private void hit() {
-		bag.wield(false);
+		boolean beside = Prey.healableBeside(animal);
+		bag.wield(beside, beside || Mending.on());
+		if (beside && terrain.player.getMainHandItem().is(net.minecraft.tags.ItemTags.SWORDS)) {
+			return;
+		}
 		if (!Controls.lookAt(terrain.player, animal.getBoundingBox().getCenter()) || terrain.player.tickCount - asked < 1) {
 			return;
 		}

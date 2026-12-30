@@ -15,6 +15,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.level.block.Blocks;
@@ -30,7 +31,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * loss, and one out of a farm or with a name can't be brought back.
  */
 final class Prey {
-	/** Common, on foot, and not too strong. A creeper would tear up the land, and somebody may want to heal a zombie villager. */
+	/** Common, on foot, and not too strong. A creeper would tear up the land, and for zombie villagers see healable. */
 	private static final Set<String> HUNTED = Set.of("zombie", "husk", "skeleton", "stray", "bogged", "parched", "spider", "cave_spider");
 	/** These leave the player alone in daylight. */
 	private static final Set<String> MOODY = Set.of("spider", "cave_spider");
@@ -49,7 +50,7 @@ final class Prey {
 	private static final int MANY = 5;
 	private static final double BESIDE = 4;
 
-	private record Look(int at, boolean penned) { }
+	private record Look(int at, boolean penned, boolean farmed) { }
 
 	private final Terrain terrain;
 	/** The building site. Whatever is in there is no pen. */
@@ -61,9 +62,22 @@ final class Prey {
 		this.site = site;
 	}
 
+	/**
+	 * A zombie villager can be healed, and may have been somebody's villager a moment ago. The player wants none of them hit, ever: not on
+	 * a hunt, not in defence, not by a sweep, and whatever the setting for mending tools is.
+	 */
+	static boolean healable(Entity e) {
+		return e instanceof ZombieVillager;
+	}
+
+	/** One of those is so close to this one that a sword would hit it too. With some to spare for lag. */
+	static boolean healableBeside(Entity target) {
+		return !target.level().getEntitiesOfClass(ZombieVillager.class, target.getBoundingBox().inflate(2, 1, 2), e -> e != target && e.isAlive()).isEmpty();
+	}
+
 	/** Has a name, or is on a lead, in a boat or a minecart, or behind a fence. Nobody lays a hand on these. */
 	boolean kept(LivingEntity e) {
-		return e.hasCustomName() || e instanceof Mob mob && mob.mayBeLeashed() || e.getRootVehicle() instanceof AbstractBoat || e.getRootVehicle() instanceof AbstractMinecart || penned(e);
+		return healable(e) || e.hasCustomName() || e instanceof Mob mob && mob.mayBeLeashed() || e.getRootVehicle() instanceof AbstractBoat || e.getRootVehicle() instanceof AbstractMinecart || penned(e);
 	}
 
 	/** Whether to go after this one. */
@@ -76,7 +90,7 @@ final class Prey {
 			// On planks or cobblestone it may well be the floor of a farm.
 			return false;
 		}
-		return !farm(e) && !company(e) && !kept(e);
+		return !farmed(e) && !company(e) && !kept(e);
 	}
 
 	private BlockState ground(LivingEntity e) {
@@ -109,21 +123,30 @@ final class Prey {
 	private boolean company(LivingEntity e) {
 		int crowd = terrain.level.getEntitiesOfClass(LivingEntity.class, e.getBoundingBox().inflate(CROWD), o -> o instanceof Enemy && o.isAlive()).size();
 		return crowd >= MANY || !terrain.level.getEntitiesOfClass(LivingEntity.class, e.getBoundingBox().inflate(BESIDE),
-				o -> o != e && o != terrain.player && o.isAlive() && (!(o instanceof Enemy) || o.hasCustomName())).isEmpty();
+				o -> o != e && o != terrain.player && o.isAlive() && (!(o instanceof Enemy) || o.hasCustomName() || healable(o))).isEmpty();
+	}
+
+	/** Near a spawner or a hopper. */
+	boolean farmed(LivingEntity e) {
+		return look(e).farmed;
 	}
 
 	/** It can't get out of where it is, and the player is not in there with it. */
 	boolean penned(LivingEntity e) {
+		return look(e).penned;
+	}
+
+	private Look look(LivingEntity e) {
 		int now = terrain.player.tickCount;
 		if (looks.size() > 200) {
 			looks.values().removeIf(l -> now - l.at > FRESH);
 		}
 		Look look = looks.get(e.getId());
 		if (look == null || now - look.at > FRESH) {
-			look = new Look(now, closed(e));
+			look = new Look(now, closed(e), farm(e));
 			looks.put(e.getId(), look);
 		}
-		return look.penned;
+		return look;
 	}
 
 	private boolean closed(Entity e) {

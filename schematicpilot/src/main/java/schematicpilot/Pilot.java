@@ -130,6 +130,7 @@ final class Pilot {
 	Pilot(Minecraft mc) {
 		this.mc = mc;
 		this.player = mc.player;
+		Mending.asked = false;
 		Mending.look(player, Project.current(mc).mending());
 		this.terrain = new Terrain(mc.level, player);
 		this.tricks = new Tricks(mc, Project.current(mc).tricks(), landing);
@@ -416,6 +417,11 @@ final class Pilot {
 		return active != null && !active.watching || Recovery.active() || Crossing.active();
 	}
 
+	/** The work is done, and it defends the player until they take over. */
+	static boolean watches() {
+		return active != null && active.watching;
+	}
+
 	static String lastResult() {
 		return lastResult;
 	}
@@ -425,7 +431,11 @@ final class Pilot {
 	}
 
 	private String doing() {
-		return survival.status() != null ? survival.status() : watching ? "Keeping watch until the morning" : task.status();
+		return survival.status() != null ? survival.status() : watching ? "Keeping watch until you take over" : task.status();
+	}
+
+	Mender mender() {
+		return survival.mender;
 	}
 
 	/** The build under way, or null. */
@@ -497,6 +507,9 @@ final class Pilot {
 		if (active == null) {
 			settlePause(mc);
 			idle(mc);
+			if (descent == null && !rivalRunning() && !Recovery.active() && !Crossing.active()) {
+				Outfit.settle(mc);
+			}
 			if (landing != null && !landing.landing(rivalRunning())) {
 				landing = null;
 			}
@@ -565,6 +578,10 @@ final class Pilot {
 			return;
 		}
 		Recovery.remember(player);
+		if (watching && takenOver()) {
+			stop("Stopped.");
+			return;
+		}
 		if (wrongMode(player)) {
 			stop(WRONG_MODE);
 			return;
@@ -691,14 +708,14 @@ final class Pilot {
 
 	private void end() {
 		if (watching) {
-			if (!survival.night() && !survival.fighting()) {
+			if (!survival.exposed()) {
 				stop("Stopped.");
 			}
 			return;
 		}
 		if (task.result() != null && !survival.fighting()) {
 			Function<Pilot, Task> next = task.followedBy();
-			if (next == null && task.longRunning() && survival.night()) {
+			if (next == null && task.longRunning() && survival.exposed()) {
 				watch();
 				return;
 			}
@@ -709,7 +726,7 @@ final class Pilot {
 		}
 	}
 
-	/** The work is done and it is night. Until the morning it stays here and fights whatever comes, or nobody would. */
+	/** The work is done. Until the player takes over it stays here and fights whatever comes, or nobody would. By day as well: it was hit down to half a heart at dusk, hours after the end. */
 	boolean watching;
 
 	private void watch() {
@@ -722,6 +739,22 @@ final class Pilot {
 		report(mc, task.result());
 		watching = true;
 		keepRunning(mc, true);
-		say("It is night, so I keep watch here until the morning. The stop key ends that.");
+		say("I keep watch here and defend myself until you take over. Just walk, or press the stop key.");
+	}
+
+	/** Somebody at the keyboard wants to walk, or has got on a horse or into a boat. */
+	private boolean takenOver() {
+		if (player.isPassenger() || player.getAbilities().flying) {
+			return true;
+		}
+		if (mc.gui.screen() != null) {
+			return false;
+		}
+		for (net.minecraft.client.KeyMapping key : new net.minecraft.client.KeyMapping[] {mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight, mc.options.keyJump}) {
+			if (key.isDown() && !controls.holds(key)) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

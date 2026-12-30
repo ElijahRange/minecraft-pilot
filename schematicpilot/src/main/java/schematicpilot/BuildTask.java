@@ -301,8 +301,12 @@ final class BuildTask extends Task {
 				&& p.getX() <= plan.far().getX() + 1 && p.getY() <= plan.far().getY() + 1 && p.getZ() <= plan.far().getZ() + 1;
 		buildPolicy();
 		bag.reserve = item -> planned.getOrDefault(item, 0) + needed(item);
-		abroad = flies() ? Abroad.of(pilot, project, plan.corner.offset(plan.sizeX / 2, 0, plan.sizeZ / 2)) : null;
+		// With a worn elytra as well. Without this it never looked at the map, and said nothing about it.
+		abroad = flies() || pilot.wings.mendable() ? Abroad.of(pilot, project, plan.corner.offset(plan.sizeX / 2, 0, plan.sizeZ / 2)) : null;
 		supply.abroad = abroad;
+		if (abroad != null) {
+			abroad.mends = true;
+		}
 		supply.stays = terrain.level.dimension() != net.minecraft.world.level.Level.OVERWORLD;
 		supply.never = project.blacklist();
 		measure();	}
@@ -668,6 +672,7 @@ final class BuildTask extends Task {
 		fruitless = 0;
 		journeysOut = 0;
 		complained.clear();
+		mends = 0;
 		leastToGo = Integer.MAX_VALUE;
 		strays.clear();
 		// Or the next comparison finds the same as the last one and ends the job.
@@ -1669,6 +1674,9 @@ final class BuildTask extends Task {
 				continue;
 			}
 			if (bag.full() && relieve()) {
+				return true;
+			}
+			if (!pilot.mender().day() && mendTool(kind)) {
 				return true;
 			}
 			Item simple = Rules.item("stone_" + kind);
@@ -2735,11 +2743,71 @@ final class BuildTask extends Task {
 			return HUNGER;
 		}
 		if (beyond(item)) {
-			return null;
+			return pilot.wings.mendable() ? WORN_WINGS : null;
 		}
 		Abroad.Spot spot = abroad == null ? null : abroad.best(Rules.name(item), 64, plan.corner);
 		// There, and home from there.
 		return spot == null || pilot.wings.lasts(2 * spot.place().distance(plan.corner)) ? null : WORN_WINGS;
+	}
+
+	/** Repairs that came to nothing. After those it does without, until it is told to try again. */
+	private static final int MAX_MENDS = 2;
+	private int mends;
+	/** So far it has to fly for what is missing, and the elytra is too worn for that. Otherwise 0. */
+	private double flight;
+	private Set<String> flightFor = Set.of();
+
+	/** The longest way out there that the elytra would only last for once it is mended, or 0. */
+	private double flight(Set<Item> items) {
+		double most = 0;
+		flightFor = new java.util.LinkedHashSet<>();
+		if (!Mending.on() || abroad == null || mends >= MAX_MENDS || starving()) {
+			return 0;
+		}
+		for (Item item : items) {
+			double way = distant(item) ? abroad.way(Rules.name(item), plan.corner) : -1;
+			if (way >= 0 && !pilot.wings.lasts(way) && pilot.wings.wouldLast(way)) {
+				most = Math.max(most, way);
+				flightFor.add(Rules.name(item));
+			}
+		}
+		return most;
+	}
+
+	/** Returns false when it can't be done, and the count goes on without. */
+	private boolean mendWings() {
+		String what = flightFor.stream().limit(3).collect(Collectors.joining(", "));
+		// A bit more than needed, or it would be too short again after the first turn.
+		boolean begun = mend(Mender.Order.wings(pilot.wings, MARGIN * flight), "My elytra is too worn for the long way to the " + what);
+		flight = 0;
+		if (!begun) {
+			mends = MAX_MENDS;
+		}
+		return begun;
+	}
+
+	private static final double MARGIN = 1.1;
+
+	/** A pickaxe or the like with Mending is down to its reserve, and there is no other. Returns true while it is repaired. */
+	private boolean mendTool(String kind) {
+		if (!Mending.on() || mends >= MAX_MENDS || Mender.things(terrain.player).stream().noneMatch(s -> Mending.spares(s) && Rules.isTool(s, kind) && Bag.uses(s) <= 0)) {
+			return false;
+		}
+		return mend(Mender.Order.tools(kind), "My " + kind + " is worn down to its reserve, and I have no other for this");
+	}
+
+	private boolean mend(Mender.Order order, String why) {
+		RepairTask repair = RepairTask.first(pilot, order, why);
+		String problem = repair.check();
+		if (problem != null) {
+			if (complained.add(problem)) {
+				pilot.trouble(why + ". " + problem);
+			}
+			return false;
+		}
+		mends++;
+		startSub(null, () -> repair);
+		return true;
 	}
 
 	private static final String HUNGER = "I am hungry and have nothing to eat for such a long way";
@@ -2899,6 +2967,12 @@ final class BuildTask extends Task {
 			}
 			case COUNT -> {
 				ending = !count();
+				if (flight > 0) {
+					if (mendWings()) {
+						return true;
+					}
+					ending = !count();
+				}
 				leg = Leg.STORE;
 			}
 			case STORE -> {
@@ -2989,6 +3063,11 @@ final class BuildTask extends Task {
 		going = null;
 		Map<Item, Integer> rest = new HashMap<>(raw);
 		rest.keySet().removeIf(item -> duds.getOrDefault(item, 0) >= MAX_DUDS || beyond(item) && ErrandTask.useless(item));
+		flight = flight(rest.keySet());
+		if (flight > 0) {
+			// First that, and then it counts again.
+			return true;
+		}
 		int all = rest.values().stream().mapToInt(Integer::intValue).sum();
 		// Five flowers were all it went for, and it has them. That is a small trip, but not one in vain.
 		fruitless = !paid && all > leastToGo - HANDFUL ? fruitless + 1 : 0;
@@ -7278,6 +7357,10 @@ final class BuildTask extends Task {
 			if (distant(item)) {
 				String why = grounded(item);
 				if (why != null) {
+					flight = flight(Set.of(item));
+					if (flight > 0 && mendWings()) {
+						return true;
+					}
 					complain(Set.of(item));
 					supply.giveUp(item, why);
 					return fetch(list, depth);
@@ -7296,6 +7379,9 @@ final class BuildTask extends Task {
 			if (tool != null) {
 				// One more than there are: a worn-out one still counts as carried.
 				if (fetch(Map.of(tool, bag.counts().getOrDefault(tool, 0) + 1), depth + 1)) {
+					return true;
+				}
+				if (Rules.isTool(new ItemStack(tool), "pickaxe") && mendTool("pickaxe")) {
 					return true;
 				}
 				supply.giveUp(item, Rules.name(item) + (tool == Items.SHEARS ? " takes shears, and I have no iron for them" : " needs a better pickaxe than I have or can make"));
@@ -8059,6 +8145,13 @@ final class BuildTask extends Task {
 	}
 
 	private void endSub(String result) {
+		if (sub instanceof RepairTask && result.startsWith("Done")) {
+			mends = 0;
+			// What it had written off for the worn elytra or pickaxe is possible again.
+			duds.keySet().removeIf(this::distant);
+			complained.clear();
+			fruitless = 0;
+		}
 		Pilot.debug("sub task: " + result);
 		ended = result;
 		Helper.part(pilot.mc, result.startsWith("Done") || subItem != null && bag.count(s -> s.is(subItem)) > subBefore, result);

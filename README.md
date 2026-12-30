@@ -73,6 +73,7 @@ For clearing chunks, put a bed and a chest with spare pickaxes beside the pit. W
 | `/builder blacklist [add\|remove <item>]` | What it never fetches or makes, because you bring it |
 | `/builder boxes`, `fast`, `stock`, `workshop`, `water` `<on\|off>` | How it works |
 | `/builder mending [auto\|on\|off]` | Whether it looks after tools with Mending, see below |
+| `/builder repair` | Hunts monsters nearby until everything with Mending is nearly full, also without a build. See below |
 | `/builder cheat [<name> on\|off]` | Lists the cheats, or switches one |
 | `/builder status`, `/builder help` | |
 
@@ -82,7 +83,7 @@ Give it food, armour, a sword and good tools. An elytra and a few empty shulker 
 
 ### Tools with Mending
 
-With `auto`, which is the default, this is on whenever you carry a tool with Mending. Then the builder
+With `auto`, which is the default, this is on whenever you carry a tool or an elytra with Mending. Then the builder
 
 - never uses such a tool up, throws it away or puts it into a chest. It keeps about a twentieth of the uses in reserve, and takes off armour that is about to break,
 - takes the pickaxe with Silk Touch only where the block itself is needed, and the one with Fortune where that gives more,
@@ -90,7 +91,18 @@ With `auto`, which is the default, this is on whenever you carry a tool with Men
 
 It only goes after zombies, husks, skeletons, strays, bogged, parched and angry spiders that walk about freely. It leaves alone everything with a name, on a lead, in a boat, in a minecart, in a pen or near a spawner or hopper, and all animals, villagers and golems. It does not hit monsters of that kind back either when they attack: it goes out of their way, and when one keeps coming it tells you and works on. A sword is not used while somebody else stands beside the monster.
 
-With `off` it treats those tools like all others. The same switch is in Pilot Menu as "Mending tools".
+**Zombie villagers are never hit**, with or without a name, whatever the setting is: not on a hunt, not in defence, and not by a sword that is meant for the monster beside them. They can be healed. When one attacks, the builder gets out of its way and tells you.
+
+**Repairing everything.** `/builder repair`, or "Repair my gear" on the builder's settings page in Pilot Menu, repairs all you have with Mending until it is nearly full (95 percent). It needs no build. `J` ends it. A build does the same by itself, with `auto` or `on`, for the elytra before a flight that it is too worn for, and for a pickaxe or shovel that it can't go on without.
+
+- The most worn tool goes into the other hand, one after the other. Armour mends while it is worn. While it is safe, the elytra is worn in place of the chestplate. When health drops or a third monster comes close, the chestplate goes on again. Several things at a time are not faster: the experience is shared out between them.
+- At the end the chestplate and whatever was in your other hand are back in their places, also after stopping, a death, a full bag or a lost connection. After those last ones it does that when you are back.
+- It stays within 64 blocks of where it began, for an hour at most, and for a build for 20 minutes. By day it waits there for the night. Without food it does not begin, and it stops when the food is gone.
+- An ordinary monster repairs about 10 uses. That makes about 40 for an elytra and about 200 for a netherite pickaxe, each from nearly broken.
+
+**After the work** the builder keeps watch where it stands and defends itself, by day as well, until you walk or press `J`.
+
+With `off` it treats those tools like all others, and only repairs when you ask for it. The same switch is in Pilot Menu as "Mending tools".
 
 ## Build it yourself
 

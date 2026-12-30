@@ -54,6 +54,7 @@ public class SchematicPilotClient implements ClientModInitializer {
 			"/builder workshop <on|off> - on a wide site, make what I can out of the things in the chests before I build, or a few at a time meanwhile",
 			"/builder water <on|off> - whether I pour the water of the build, or leave that to you",
 			"/builder mending <auto|on|off> - spare tools with Mending and repair them with experience from monsters. On auto I do that as long as I carry such tools",
+			"/builder repair - hunt hostile monsters around here until everything with Mending is nearly full, also without a build. Give me food, a weapon and armour first",
 			"/builder cheat - what I do that no player could, and which of it is on",
 			"/builder cheat <name|all> <on|off> - switch one of them",
 			"/builder blacklist, /builder blacklist add <item>, remove <item> - what I never fetch or make, because you bring it",
@@ -178,6 +179,14 @@ public class SchematicPilotClient implements ClientModInitializer {
 				.then(literal("workshop").then(simple("on", idle((mc, project) -> workshop(mc, project, true)))).then(simple("off", idle((mc, project) -> workshop(mc, project, false)))))
 				.then(literal("water").then(simple("on", idle((mc, project) -> water(mc, project, true)))).then(simple("off", idle((mc, project) -> water(mc, project, false)))))
 				.then(mending())
+				.then(simple("repair", (mc, project) -> {
+					if (Pilot.running()) {
+						Pilot.say(mc, "I am busy with something else. Stop that first with /builder stop, then I repair everything.");
+						return;
+					}
+					Recovery.reset();
+					Pilot.start(mc, RepairTask::all);
+				}))
 				.then(cheat())
 				.then(chest())
 				.then(literal("helper").then(simple("on", (mc, project) -> helper(mc, project, true))).then(simple("off", (mc, project) -> helper(mc, project, false))))
@@ -286,10 +295,10 @@ public class SchematicPilotClient implements ClientModInitializer {
 	}
 
 	private static String mending(Minecraft mc, Project project) {
-		String does = "I spare what has Mending, and when it gets low I repair it with experience from hostile monsters nearby.";
+		String does = "I spare what has Mending, and when it gets low I repair it with experience from hostile monsters nearby. Before a long flight that my elytra is too worn for, I repair that first. /builder repair does everything now.";
 		boolean carried = Mending.decides(mc.player, Mending.Mode.AUTO);
 		return switch (project.mending()) {
-			case AUTO -> "Mending tools is on automatic, and right now that means " + (carried ? "on: you carry tools with Mending. " + does : "off: I see no tool with Mending in your bag.");
+			case AUTO -> "Mending tools is on automatic, and right now that means " + (carried ? "on: you carry tools or an elytra with Mending. " + does : "off: I see no tool and no elytra with Mending on you.");
 			case ON -> "Mending tools is on. " + does;
 			case OFF -> "Mending tools is off. I treat tools with Mending like all others.";
 		};

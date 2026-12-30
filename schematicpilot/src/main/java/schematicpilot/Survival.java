@@ -25,7 +25,7 @@ final class Survival {
 	private final LocalPlayer player;
 	private final Bag bag;
 	private final Guard guard;
-	private final Mender mender;
+	final Mender mender;
 	private int eating;
 	private int resting;
 	private int restAgain;
@@ -118,10 +118,9 @@ final class Survival {
 		return fighting;
 	}
 
-	/** Monsters come out, and once the work has ended nobody would defend the player. */
-	boolean night() {
-		var level = pilot.terrain.level;
-		return level.getDifficulty() != Difficulty.PEACEFUL && level.dimensionType().hasSkyLight() && !level.dimensionType().hasFixedTime() && !level.isBrightOutside();
+	/** Something may still come, now or when it gets dark, and once the work has ended nobody would defend the player. */
+	boolean exposed() {
+		return pilot.terrain.level.getDifficulty() != Difficulty.PEACEFUL;
 	}
 
 	private String missing() {
