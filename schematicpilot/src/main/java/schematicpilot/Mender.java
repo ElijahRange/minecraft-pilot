@@ -477,7 +477,7 @@ final class Mender {
 	}
 
 	private boolean fed() {
-		return player.getFoodData().getFoodLevel() > HUNGRY || bag.count(Bag::food) > 0;
+		return player.getFoodData().getFoodLevel() > HUNGRY || bag.meals(Bag::food) > 0;
 	}
 
 	private boolean hunt(int now) {

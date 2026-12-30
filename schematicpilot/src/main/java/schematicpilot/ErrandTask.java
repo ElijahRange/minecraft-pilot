@@ -251,7 +251,7 @@ final class ErrandTask extends Task {
 	}
 
 	private boolean starving() {
-		return terrain.player.getFoodData().getFoodLevel() <= FAMISHED && bag.count(Bag::food) == 0;
+		return terrain.player.getFoodData().getFoodLevel() <= FAMISHED && bag.meals(Bag::food) == 0;
 	}
 
 	private boolean pack() {

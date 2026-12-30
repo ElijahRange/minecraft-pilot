@@ -2765,7 +2765,7 @@ final class BuildTask extends Task {
 	}
 
 	private boolean starving() {
-		return terrain.player.getFoodData().getFoodLevel() <= FAMISHED && bag.count(Bag::food) == 0;
+		return terrain.player.getFoodData().getFoodLevel() <= FAMISHED && bag.meals(Bag::food) == 0;
 	}
 
 	/** Better tools out of the chests than none at all. Returns true while it is busy. */
@@ -3159,7 +3159,7 @@ final class BuildTask extends Task {
 			goals.remove(item);
 			duds.put(item, MAX_DUDS);
 		}
-		if (free() > LITTLE_ROOM && bag.count(Bag::food) < PROVISIONS) {
+		if (free() > LITTLE_ROOM && bag.meals(Bag::food) < PROVISIONS) {
 			Item meal = meal();
 			if (meal != null) {
 				startSub(meal, () -> ChestTask.take(pilot, project, Map.of(meal, FOOD_LOAD)));
@@ -7798,13 +7798,13 @@ final class BuildTask extends Task {
 			return false;
 		}
 		int level = terrain.player.getFoodData().getFoodLevel();
-		if (!saidNoFood && (lookedInChests || project.chests.isEmpty()) && bag.count(Bag::food) == 0 && meal() == null && terrain.level.getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL) {
+		if (!saidNoFood && (lookedInChests || project.chests.isEmpty()) && bag.meals(Bag::food) == 0 && meal() == null && terrain.level.getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL) {
 			// Said while there is still time. It used to speak up only when it was starving, hours into the build and far from home.
 			saidNoFood = true;
 			pilot.trouble("I have no food along, and there is none in the chests I know. A long build takes a stack or two. Without it I don't heal, and I make no long trips once I am hungry.");
 		}
 		// Wounds only heal from 18 up.
-		if (level >= (terrain.player.getHealth() <= HURT ? 18 : HUNGRY) || bag.count(Bag::food) > 0 || bag.full()) {
+		if (level >= (terrain.player.getHealth() <= HURT ? 18 : HUNGRY) || bag.meals(Bag::food) > 0 || bag.full()) {
 			return false;
 		}
 		for (Map<Item, Integer> contents : project.chests.values()) {

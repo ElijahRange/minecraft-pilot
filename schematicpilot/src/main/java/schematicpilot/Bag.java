@@ -576,6 +576,50 @@ final class Bag {
 		return id(stack).equals("rotten_flesh") || id(stack).equals("chicken");
 	}
 
+	/** How much there is to eat, with what the player keeps in the other hand. It starved with a stack of bread in there. */
+	int meals(Predicate<ItemStack> wanted) {
+		return count(wanted) + (inOtherHand(wanted) && harmless() >= 0 ? player.getOffhandItem().getCount() : 0);
+	}
+
+	private boolean inOtherHand(Predicate<ItemStack> wanted) {
+		ItemStack other = player.getOffhandItem();
+		return !other.isEmpty() && !offLimits(other) && wanted.test(other);
+	}
+
+	/** A slot with nothing in it or with something that does nothing when it is used, so that the other hand gets its turn. Or -1. */
+	private int harmless() {
+		Inventory inventory = player.getInventory();
+		if (idle(inventory.getSelectedItem())) {
+			return inventory.getSelectedSlot();
+		}
+		for (int i = 0; i < MAIN_SLOTS; i++) {
+			if (idle(inventory.getItem(i))) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	private static boolean idle(ItemStack stack) {
+		return stack.isEmpty() || id(stack).endsWith("_pickaxe") || id(stack).endsWith("_sword");
+	}
+
+	/** Gets ready to eat, from the bag first and then from the other hand. Returns true when a click with either hand eats. */
+	boolean equipMeal(Predicate<ItemStack> wanted) {
+		if (count(wanted) > 0 || !inOtherHand(wanted)) {
+			return equip(wanted);
+		}
+		int slot = harmless();
+		if (slot < 0 || !sure()) {
+			return false;
+		}
+		if (slot != player.getInventory().getSelectedSlot()) {
+			select(slot);
+			return false;
+		}
+		return true;
+	}
+
 	/** How many of these there are beyond what is kept for the build. */
 	int extra(net.minecraft.world.item.Item item) {
 		return Math.max(0, count(s -> s.is(item)) - reserve.applyAsInt(item));

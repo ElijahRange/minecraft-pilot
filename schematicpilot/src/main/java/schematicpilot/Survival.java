@@ -132,14 +132,14 @@ final class Survival {
 		if (player.getArmorValue() < ARMOUR) {
 			missing.add("armour on, such as an iron chestplate");
 		}
-		if (bag.count(Bag::food) == 0) {
+		if (bag.meals(Bag::food) == 0) {
 			missing.add("food");
 		}
 		return String.join(" and ", missing);
 	}
 
 	private boolean canHeal() {
-		return player.getFoodData().getFoodLevel() >= REGENERATES || bag.count(Bag::food) > 0 || bag.count(Bag::lastResort) > 0;
+		return player.getFoodData().getFoodLevel() >= REGENERATES || bag.meals(Bag::food) > 0 || bag.meals(Bag::lastResort) > 0;
 	}
 
 	private void starve() {
@@ -209,7 +209,7 @@ final class Survival {
 
 	/** Eats while it hangs up there. */
 	void snack() {
-		if ((player.getFoodData().needsFood() || player.isUsingItem()) && bag.count(Bag::food) > 0 && bag.equip(Bag::food)) {
+		if ((player.getFoodData().needsFood() || player.isUsingItem()) && bag.meals(Bag::food) > 0 && bag.equipMeal(Bag::food)) {
 			pilot.controls.use = true;
 		}
 	}
@@ -232,8 +232,8 @@ final class Survival {
 		// Health only comes back on a nearly full stomach.
 		boolean healing = longRunning && player.getHealth() < player.getMaxHealth();
 		int level = player.getFoodData().getFoodLevel();
-		Predicate<ItemStack> meal = bag.count(Bag::food) > 0 || level > STARVING && player.getHealth() > REST_BELOW ? Bag::food : Bag::lastResort;
-		boolean hungry = level < (healing ? 18 : EAT_BELOW) && bag.count(meal) > 0;
+		Predicate<ItemStack> meal = bag.meals(Bag::food) > 0 || level > STARVING && player.getHealth() > REST_BELOW ? Bag::food : Bag::lastResort;
+		boolean hungry = level < (healing ? 18 : EAT_BELOW) && bag.meals(meal) > 0;
 		if (!hungry && !player.isUsingItem()) {
 			eating = 0;
 			return false;
@@ -248,7 +248,7 @@ final class Survival {
 		// Looks up and sneaks, so the food is eaten instead of being used on a block, and turns away from animals that would like it.
 		pilot.controls.sneak = true;
 		boolean fed = !player.isUsingItem() && Guard.inFront(player, 4) != null;
-		if (bag.equip(meal) && Controls.turn(player, player.getYRot() + (fed ? 40 : 0), -60f) && !fed) {
+		if (bag.equipMeal(meal) && Controls.turn(player, player.getYRot() + (fed ? 40 : 0), -60f) && !fed) {
 			pilot.controls.use = true;
 		}
 		return true;
