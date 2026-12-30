@@ -297,7 +297,7 @@ final class Mender {
 	private boolean turn(Task task) {
 		if (!Mending.on() || !task.longRunning() || terrain.level.getDifficulty() == Difficulty.PEACEFUL && step != Step.NONE) {
 			drop();
-			if (!Mending.on() && Outfit.owed(pilot.mc) && !guard.alarmed() && player.tickCount - clicked > bag.answer()) {
+			if (!Mending.on() && Outfit.owed(pilot.mc) && player.hurtTime == 0 && player.tickCount - clicked > bag.answer()) {
 				// Switched off in the middle of it. What is in the other hand is of no use to anybody there.
 				tidy();
 			}
@@ -410,10 +410,18 @@ final class Mender {
 
 	// ---- The other hand
 
+	/**
+	 * Changes hands between two blows, and does not wait until nobody has attacked for a while. One that it does not hit back may go on for
+	 * ever, and until then the player's things would not be back in their places.
+	 */
+	private boolean calm() {
+		return order != null || step == Step.NONE && Outfit.owed(pilot.mc);
+	}
+
 	/** Sees to it that experience gets at what needs it. Returns true while it makes room in the bag. */
 	private boolean tend(int now) {
 		if (player.containerMenu != player.inventoryMenu || !player.inventoryMenu.getCarried().isEmpty() || now - clicked <= bag.answer() || Slots.asking(player, bag.answer())
-				|| !player.onGround() || player.isUsingItem() || pilot.wings.busy() || (order == null ? guard.alarmed() : player.hurtTime > 0)) {
+				|| !player.onGround() || player.isUsingItem() || pilot.wings.busy() || (calm() ? player.hurtTime > 0 : guard.alarmed())) {
 			return false;
 		}
 		ItemStack other = player.getOffhandItem();
