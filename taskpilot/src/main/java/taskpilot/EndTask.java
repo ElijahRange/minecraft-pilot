@@ -11,6 +11,7 @@ import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -61,6 +62,12 @@ final class EndTask extends Task {
 	private static final int QUIET = 40;
 	private static final int FIGHT_LIMIT = 1500;
 	private static final int SPOILS_SOON = 3000;
+	/** An iron pickaxe without anything on it takes about 110 ticks for an ender chest. */
+	private static final int DIG_VAULT = 400;
+	private static final int FILL_GAPS = 150;
+	/** What falls further than that is as good as gone. */
+	private static final int DEEP = 4;
+	private static final int ROLLS = 12;
 	private static final int KEEP_FREE = 3;
 	/** Loot leaves room for the blocks of the next bridge. */
 	private static final int LOOT_FREE = 8;
@@ -156,11 +163,12 @@ final class EndTask extends Task {
 
 	private enum Stage { MAP, GATHER, GO, FLY, CITY, STORE, HOME, HUNT }
 
-	private enum Kind { ITEM, SHULKER, LOOK, ELYTRA, CHEST }
+	private enum Kind { ITEM, SHULKER, LOOK, ELYTRA, CHEST, VAULT }
 
 	private record Chore(Kind kind, Entity thing, BlockPos spot) {
 		Object key() {
-			return thing == null ? spot : (Object) thing.getId();
+			// Having stored things in an ender chest does not mean that it cannot be dug up.
+			return kind == Kind.VAULT ? kind + " " + spot.toShortString() : thing == null ? spot : (Object) thing.getId();
 		}
 
 		Vec3 place() {
@@ -303,8 +311,12 @@ final class EndTask extends Task {
 	private boolean fullTold;
 	/** Cities since the last time it put things away. */
 	private int carried;
-	/** Ender chests that stand in the city. */
+	/** Ender chests that stand in the city. With Silk Touch it takes them all along. */
 	private final Set<BlockPos> vaults = new HashSet<>();
+	private int dugUp;
+	private int dugUpBefore;
+	private int rolled;
+	private boolean silkTold;
 
 	private int kills;
 	private int killsBefore;
@@ -444,10 +456,11 @@ final class EndTask extends Task {
 		if (!arm.hasFood()) {
 			missing.add("food");
 		}
-		if (enderChests() == 0) {
-			missing.add("an ender chest and a Silk Touch pickaxe, then I put away what I find as I go");
-		} else if (!arm.silkTouch()) {
-			missing.add("a Silk Touch pickaxe, then I get the ender chest back and can put things away after every few shells. Without it every ender chest works only once");
+		if (!arm.silkTouch()) {
+			missing.add("a Silk Touch pickaxe, then I take along every ender chest that stands in a city" + (enderChests() == 0 ? " and put away in them what I find as I go"
+					: ", get yours back and can put things away after every few shells. Without it every ender chest works only once"));
+		} else if (enderChests() == 0) {
+			missing.add("an ender chest, then I put away what I find as I go. So I do that only once I have found one in a city");
 		}
 		if (memory.fly && wings() == 0) {
 			missing.add("an elytra, then I fly from city to city instead of building bridges, no rockets needed. If I find one in a ship, I use that");
@@ -553,6 +566,7 @@ final class EndTask extends Task {
 				case LOOK -> "looking for shulkers";
 				case ELYTRA -> "going to the ship";
 				case CHEST -> "going to a chest";
+				case VAULT -> "digging up an ender chest";
 			});
 			case STORE -> pack.busy() ? "packing things into a shulker box" : "putting things into the ender chest";
 			case HOME -> "on the way back";
@@ -1464,7 +1478,7 @@ final class EndTask extends Task {
 		if (asked == null) {
 			BlockPos from = player.blockPosition();
 			Set<Long> paved = Set.copyOf(memory.paved);
-			EndMap.City end = new EndMap.City(memory.home, List.of(), List.of(), null, null);
+			EndMap.City end = new EndMap.City(memory.home, List.of(), List.of(), List.of(), null, null);
 			asked = search != null ? EndMap.work(() -> EndMap.reach(from, List.of(end), paved, search::at, c -> 0))
 					: EndMap.ask(memory.seed, m -> EndMap.reach(from, List.of(end), paved, (x, z) -> m.land(x, z) ? 1 : -1, c -> 0));
 			return;
@@ -2056,6 +2070,7 @@ final class EndTask extends Task {
 		city.shulkers().forEach(spot -> unseen.put(spot, 0));
 		chests.clear();
 		vaults.clear();
+		vaults.addAll(city.vaults());
 		elytra = null;
 		if (memory.loot) {
 			chests.addAll(city.chests());
@@ -2073,8 +2088,9 @@ final class EndTask extends Task {
 		failed.clear();
 		killsBefore = kills;
 		shellsBefore = shells();
+		dugUpBefore = dugUp;
 		stage = Stage.CITY;
-		Pilot.debug("end city " + city.key() + ": " + city.shulkers().size() + " shulkers expected, " + chests.size() + " chests, ship " + (city.elytra() != null));
+		Pilot.debug("end city " + city.key() + ": " + city.shulkers().size() + " shulkers expected, " + chests.size() + " chests, " + vaults.size() + " ender chests, ship " + (city.elytra() != null));
 	}
 
 	/** Back from digging blocks: it goes on where it was, and tries again what it could not reach. */
@@ -2152,6 +2168,15 @@ final class EndTask extends Task {
 				best = new Chore(Kind.CHEST, null, chest);
 			}
 		}
+		if (collects() && (bag.freeSlots() > 0 || enderChests() % 64 > 0)) {
+			for (BlockPos spot : vaults) {
+				Chore dig = new Chore(Kind.VAULT, null, spot);
+				if (!skip(dig.key()) && effort(dig.place()) + 30 < least) {
+					least = effort(dig.place()) + 30;
+					best = dig;
+				}
+			}
+		}
 		for (BlockPos spot : unseen.keySet()) {
 			if (!skip(spot) && effort(Vec3.atCenterOf(spot)) + 60 < least) {
 				least = effort(Vec3.atCenterOf(spot)) + 60;
@@ -2188,8 +2213,10 @@ final class EndTask extends Task {
 		}
 	}
 
-	/** Some cities have an ender chest of their own. What is in it is the same as in every other. */
+	/** Some cities have an ender chest of their own. What is in it is the same as in every other. The seed tells about them, but one can be gone. */
 	private void findVaults() {
+		// The one it is digging at still has to be counted.
+		vaults.removeIf(v -> (chore == null || !v.equals(chore.spot())) && terrain.loaded(v) && !Terrain.id(terrain.state(v)).equals("ender_chest"));
 		var box = leg.city().box();
 		for (int x = (box.minX() - 8) >> 4; x <= (box.maxX() + 8) >> 4; x++) {
 			for (int z = (box.minZ() - 8) >> 4; z <= (box.maxZ() + 8) >> 4; z++) {
@@ -2200,6 +2227,55 @@ final class EndTask extends Task {
 				});
 			}
 		}
+	}
+
+	/** Whether it digs up the ender chests of the cities. Without Silk Touch only obsidian would come out. */
+	private boolean collects() {
+		return memory.loot && arm.silkTouch();
+	}
+
+	/** What drops is picked up like everything else that lies around. */
+	private void takeVault() {
+		BlockPos spot = chore.spot();
+		if (!Terrain.id(terrain.state(spot)).equals("ender_chest")) {
+			vaults.remove(spot);
+			// Otherwise it was gone already when it got there.
+			dugUp += waited > 1 ? 1 : 0;
+			Pilot.debug("end dug up the ender chest at " + spot.toShortString() + ", " + enderChests() + " in the bag");
+		} else if (!arm.reaches(spot)) {
+			// Pushed away. It sets out anew.
+			chore = null;
+		} else if (waited > DIG_VAULT) {
+			failed(1);
+		} else if (waited > FILL_GAPS || !filling(spot)) {
+			arm.dig(spot, true);
+		}
+	}
+
+	/** Where something that drops here would fall far down. It can roll off over a corner too. */
+	private List<BlockPos> edges(BlockPos spot) {
+		List<BlockPos> edges = gaps(spot);
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			BlockPos corner = spot.relative(side).relative(side.getClockWise());
+			if (!closed(corner) && !closed(corner.below())) {
+				edges.add(corner.below());
+			}
+		}
+		edges.removeIf(e -> Stream.iterate(e.below(), BlockPos::below).limit(DEEP).anyMatch(this::closed));
+		return edges;
+	}
+
+	/** Puts a block in all those places. Returns false when there is none left that it can fill. */
+	private boolean filling(BlockPos spot) {
+		boolean waiting = false;
+		for (BlockPos edge : edges(spot)) {
+			EndHands.Put put = arm.place(edge);
+			if (put == EndHands.Put.SENT || put == EndHands.Put.SWITCHING) {
+				return true;
+			}
+			waiting |= put == EndHands.Put.WAITING;
+		}
+		return waiting;
 	}
 
 	/** The nearest one that it can get to. */
@@ -2213,6 +2289,10 @@ final class EndTask extends Task {
 		}
 		if (now % 40 == 0) {
 			findVaults();
+			if (!silkTold && memory.loot && !arm.silkTouch() && vaults.stream().anyMatch(v -> !v.equals(chestAt))) {
+				silkTold = true;
+				pilot.say("There is an ender chest in this city. I can only take it along with a Silk Touch pickaxe, so I leave it standing.");
+			}
 		}
 		if (!found && terrain.loaded(leg.city().base())) {
 			if (missing(leg.city().base())) {
@@ -2257,6 +2337,7 @@ final class EndTask extends Task {
 			arrived = false;
 			closeBy = false;
 			waited = 0;
+			rolled = 0;
 			walk.cancel();
 		}
 		if (!arrived || (chore.thing() != null && chore.thing().position().distanceTo(aimedAt) > 1)) {
@@ -2264,6 +2345,12 @@ final class EndTask extends Task {
 			return;
 		}
 		waited++;
+		if (chore.kind() == Kind.ITEM && waited == ROLLS && rolled < 2 && !EndWay.item(chore.place()).there(walk.anchor())) {
+			// It was still rolling when it set out for it.
+			rolled++;
+			arrived = false;
+			return;
+		}
 		if (chore.kind() == Kind.CHEST) {
 			openChest();
 			return;
@@ -2271,6 +2358,7 @@ final class EndTask extends Task {
 		walk.stand();
 		switch (chore.kind()) {
 			case ELYTRA -> takeElytra();
+			case VAULT -> takeVault();
 			default -> {
 				if (waited > 40) {
 					failed(1);
@@ -2291,6 +2379,7 @@ final class EndTask extends Task {
 			case LOOK -> !unseen.containsKey(c.spot());
 			case ELYTRA -> elytra == null;
 			case CHEST -> !chests.contains(c.spot());
+			case VAULT -> !vaults.contains(c.spot()) || !collects();
 		};
 	}
 
@@ -2311,6 +2400,7 @@ final class EndTask extends Task {
 				case LOOK -> EndWay.reach(new AABB(chore.spot()), 20);
 				case ELYTRA -> EndWay.reach(new AABB(chore.spot()), 3);
 				case CHEST -> EndWay.reach(new AABB(chore.spot()), 3.8);
+				case VAULT -> EndWay.reach(new AABB(chore.spot()), edges(chore.spot()).isEmpty() ? 3 : 2);
 			};
 			walk.go(goal, closeBy ? Math.max(0, arm.blocks() - reserve() + LAST_BIT) : spare(), EndWay.WORTH, EndWay.Falls.FREE, hopper());
 			if (!closeBy && canDig() && digs < DIGS) {
@@ -2396,6 +2486,8 @@ final class EndTask extends Task {
 	private void tally() {
 		EndMap.City city = leg.city();
 		long left = shulkers.stream().filter(s -> AABB.of(city.box()).inflate(16).contains(s.position())).count();
+		int dug = dugUp - dugUpBefore;
+		int standing = collects() ? vaults.size() : 0;
 		memory.done.add(city.key());
 		if (search != null) {
 			search.finished(city);
@@ -2406,8 +2498,14 @@ final class EndTask extends Task {
 		gathered = false;
 		balance("city");
 		pilot.say("City at " + city.base().toShortString() + " done: " + (kills - killsBefore) + " shulkers killed, " + (shells() - shellsBefore) + " shells"
+				+ (dug > 0 ? ", " + count(dug, "ender chest") + " dug up" : "")
+				+ (standing > 0 ? ", " + count(standing, "ender chest") + " left that I couldn't get" : "")
 				+ (left > 0 ? ", " + left + " shulkers left that I couldn't get to" : "")
 				+ (elytra != null ? ", the elytra is still in its frame at " + elytra.toShortString() : "") + ".");
+	}
+
+	private static String count(int many, String what) {
+		return many + " " + what + (many == 1 ? "" : "s");
 	}
 
 	private void leave() {
@@ -2463,6 +2561,10 @@ final class EndTask extends Task {
 		}
 		String kind = EndPack.kind(stack);
 		if (bag.count(s -> EndPack.kind(s).equals(kind)) <= memory.own.getOrDefault(kind, 0)) {
+			return false;
+		}
+		if (EndHands.silky(stack) && bag.count(EndHands::silky) == 1) {
+			// The only one it can dig up ender chests with.
 			return false;
 		}
 		// The last one that still works stays in any case.
@@ -2654,7 +2756,7 @@ final class EndTask extends Task {
 				waited = 0;
 			}
 			if (result == Hands.Result.FAILED) {
-				if (storing == ALONG && enderChests() == 0 && ++chestFails < CHEST_TRIES) {
+				if (storing == ALONG && (enderChests() == 0 || looseChest(player.getBoundingBox().inflate(FETCH_CHEST)) != null) && ++chestFails < CHEST_TRIES) {
 					waited = 15;
 					return;
 				}
@@ -2944,7 +3046,8 @@ final class EndTask extends Task {
 
 	private String summary() {
 		return cleared + (cleared == 1 ? " city, " : " cities, ") + kills + " shulkers, " + shells() + " shells"
-				+ (elytras() > 0 ? ", " + elytras() + " elytra" : "") + (resumed ? " since the last start" : "");
+				+ (elytras() > 0 ? ", " + elytras() + " elytra" : "")
+				+ (dugUp > 0 ? ", " + count(dugUp, "ender chest") + " dug up (" + enderChests() + " in your bag now)" : "") + (resumed ? " since the last start" : "");
 	}
 
 

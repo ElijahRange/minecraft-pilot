@@ -82,8 +82,8 @@ final class EndMap {
 	/** Only used on that thread. */
 	private static EndMap last;
 
-	/** elytra: where the frame hangs in the ship, or null when there is no ship. */
-	record City(BlockPos base, List<BlockPos> shulkers, List<BlockPos> chests, BlockPos elytra, BoundingBox box) {
+	/** vaults: ender chests. elytra: where the frame hangs in the ship, or null when there is no ship. */
+	record City(BlockPos base, List<BlockPos> shulkers, List<BlockPos> chests, List<BlockPos> vaults, BlockPos elytra, BoundingBox box) {
 		String key() {
 			return base.getX() + "," + base.getZ();
 		}
@@ -239,11 +239,13 @@ final class EndMap {
 		}
 		List<BlockPos> shulkers = new ArrayList<>();
 		List<BlockPos> chests = new ArrayList<>();
+		List<BlockPos> vaults = new ArrayList<>();
 		BlockPos elytra = null;
 		for (StructurePiece piece : pieces) {
 			if (!(piece instanceof TemplateStructurePiece part)) {
 				continue;
 			}
+			part.template().filterBlocks(part.templatePosition(), part.placeSettings(), Blocks.ENDER_CHEST).forEach(info -> vaults.add(info.pos()));
 			for (StructureTemplate.StructureBlockInfo info : part.template().filterBlocks(part.templatePosition(), part.placeSettings(), Blocks.STRUCTURE_BLOCK)) {
 				String mark = info.nbt() == null ? "" : info.nbt().getStringOr("metadata", "");
 				if (mark.startsWith("Sentry")) {
@@ -258,7 +260,7 @@ final class EndMap {
 		BoundingBox box = BoundingBox.encapsulatingBoxes(pieces.stream().map(StructurePiece::getBoundingBox).toList()).orElseThrow();
 		BoundingBox first = pieces.getFirst().getBoundingBox();
 		BlockPos base = new BlockPos((first.minX() + first.maxX()) / 2, first.minY(), (first.minZ() + first.maxZ()) / 2);
-		return new City(base, List.copyOf(shulkers), List.copyOf(chests), elytra, box);
+		return new City(base, List.copyOf(shulkers), List.copyOf(chests), List.copyOf(vaults), elytra, box);
 	}
 
 	private static boolean fits(Holder<Biome> biome) {

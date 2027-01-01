@@ -216,7 +216,7 @@ final class EndSearch {
 				} else if (looked == CORNER * CORNER) {
 					memory.seen.add(x + "," + z);
 				} else {
-					guesses.add(new EndMap.City(middle, List.of(), List.of(), null, null));
+					guesses.add(new EndMap.City(middle, List.of(), List.of(), List.of(), null, null));
 				}
 			}
 		}
@@ -259,6 +259,6 @@ final class EndSearch {
 		}
 		BlockPos elytra = level.getEntitiesOfClass(ItemFrame.class, AABB.of(box).inflate(2), f -> Bag.id(f.getItem()).equals("elytra")).stream()
 				.findFirst().map(f -> f.blockPosition().immutable()).orElse(null);
-		return new EndMap.City(base, List.copyOf(spots), List.copyOf(chests), elytra, box);
+		return new EndMap.City(base, List.copyOf(spots), List.copyOf(chests), List.of(), elytra, box);
 	}
 }

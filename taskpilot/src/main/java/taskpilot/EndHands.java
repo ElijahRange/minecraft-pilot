@@ -46,6 +46,8 @@ final class EndHands {
 	private static final int FOOD = 3;
 	private static final int OTHER = 4;
 	private static final int LEAST_USES = 5;
+	/** So many uses of a Silk Touch pickaxe are only for ender chests, as long as there is another one to dig with. */
+	private static final int SILK_SPARED = 60;
 	private static final double DUG = 0.7;
 	private static final int EAT_LIMIT = 80;
 	private static final int SLOWEST = 40;
@@ -207,7 +209,12 @@ final class EndHands {
 			return held < now;
 		}
 		boolean any = bag.count(s -> toolWorth(s, state) > 1) > 0;
-		return any ? take(s -> toolWorth(s, state), PICK) : held < now;
+		return any ? take(s -> toolWorth(s, state) * spared(s), PICK) : held < now;
+	}
+
+	/** Every ender chest needs the Silk Touch pickaxe, so others go first. */
+	private static double spared(ItemStack stack) {
+		return !silky(stack) ? 1 : stack.getMaxDamage() - stack.getDamageValue() > SILK_SPARED ? 0.99 : 0.001;
 	}
 
 	private static double toolWorth(ItemStack stack, BlockState state) {
@@ -218,7 +225,7 @@ final class EndHands {
 		return bag.count(EndHands::silky) > 0;
 	}
 
-	private static boolean silky(ItemStack stack) {
+	static boolean silky(ItemStack stack) {
 		return Bag.usablePickaxe(stack) && level(stack, Enchantments.SILK_TOUCH) > 0;
 	}
 
