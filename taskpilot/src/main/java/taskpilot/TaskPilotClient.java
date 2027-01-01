@@ -46,6 +46,8 @@ public class TaskPilotClient implements ClientModInitializer, Work {
 			"/pilot chunks <wide> <deep> - see what clearing several chunks would take, ahead and to your right",
 			"/pilot area <x1> <z1> <x2> <z2> [start] [lowest y] - see or clear every chunk between two corners",
 			EndCommand.HELP,
+			EnchantTask.HELP,
+			"/pilot enchant extras on or off - also want Thorns III on armor and Knockback II on the sword",
 			"/pilot harvest - pick ripe crops nearby and replant them",
 			"/pilot status, /pilot stop - check or stop the task",
 			"/pilot pack on or off - pack what is dug into the shulker boxes you carry. Clearing chunks also takes boxes from the chests by the bed, and empties the full ones into them",
@@ -162,6 +164,13 @@ public class TaskPilotClient implements ClientModInitializer, Work {
 				.then(choice("fastbreak", ByHand::text, ByHand::choose))
 				.then(choice("afk", Awake::text, Awake::choose))
 				.then(pack())
+				.then(literal("enchant")
+						.executes(c -> {
+							Pilot.show(c.getSource().getClient(), EnchantTask::preview);
+							return 1;
+						})
+						.then(literal("start").executes(c -> run(c, EnchantTask::new)))
+						.then(choice("extras", Gear::extrasText, Gear::extras)))
 				.then(EndCommand.tree())
 				.then(cheat())
 				.then(literal("harvest").executes(c -> run(c, HarvestTask::new)))

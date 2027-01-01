@@ -255,6 +255,7 @@ final class Pilot {
 				case "wood" -> new WoodTask(pilot, (Integer) left.get("wanted"), true);
 				case "calcite" -> new CalciteTask(pilot, (Integer) left.get("wanted"));
 				case "sand" -> new SandTask(pilot, (Integer) left.get("wanted"));
+				case "enchant" -> new EnchantTask(pilot);
 				case "mine" -> new MineTask(pilot, (String) left.get("ore"), (Integer) left.get("wanted"), (Boolean) left.get("xray"));
 				default -> throw new IllegalStateException("This version doesn't know the job " + job + ".");
 			};
@@ -415,6 +416,15 @@ final class Pilot {
 			say(mc, problem);
 		}
 		task.preview().forEach(line -> say(mc, line));
+	}
+
+	/** The same for anything that has something to say before its start. */
+	static void show(Minecraft mc, Function<Pilot, List<String>> lines) {
+		if (running()) {
+			say(mc, "Stop the current task first.");
+			return;
+		}
+		lines.apply(new Pilot(mc)).forEach(line -> say(mc, line));
 	}
 
 	static void onTick(Minecraft mc) {

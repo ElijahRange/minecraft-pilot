@@ -172,8 +172,11 @@ final class EndHands {
 		return bag.count(s -> weaponWorth(s) > 0);
 	}
 
+	/** Weapons that are only used when there is no other one. */
+	Predicate<ItemStack> heldBack = s -> false;
+
 	boolean takeWeapon() {
-		return take(EndHands::weaponWorth, WEAPON);
+		return take(s -> weaponWorth(s) * (weaponWorth(s) > 0 && heldBack.test(s) ? 0.01 : 1), WEAPON);
 	}
 
 	/** An axe only hits what it is meant for, a sword everything beside it too. */
