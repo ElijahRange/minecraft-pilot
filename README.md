@@ -4,7 +4,7 @@ Three client-side Fabric mods for **Minecraft 26.4.1** that play for you.
 
 | Mod | Command | What it does |
 | --- | --- | --- |
-| **TaskPilot** | `/pilot` | Chops wood, digs sand and calcite, farms, mines ores, clears whole chunks down to bedrock, clears end cities, mines obsidian in the End |
+| **TaskPilot** | `/pilot` | Chops wood, digs sand and calcite, farms, mines ores, clears whole chunks down to bedrock, clears end cities, mines obsidian in the End, enchants whole sets of gear at an enderman farm |
 | **SchematicPilot** | `/builder` | Builds a Litematica `.litematic` file in survival and gathers what it needs, also from far away with an elytra |
 | **Pilot Menu** | press `V` | A menu to click through for everything the other two can do |
 
@@ -51,11 +51,28 @@ All of them can be changed in Options, Controls.
 | `/pilot pack on\|off` | Packs what it digs into the shulker boxes you carry |
 | `/pilot afk on\|off` | Stays online while you are idle, with a quick sneak on the spot every four minutes. On from the start |
 | `/pilot cheat [<name> on\|off]` | Lists the cheats, or switches one |
+| `/pilot enchant`, `/pilot enchant start` | At an enderman farm: shows what your gear still lacks, or stays there, kills endermen and enchants until everything is maxed, one whole set after the other |
+| `/pilot enchant extras [on\|off]` | Also wants Thorns III on armor and Knockback II on the sword. Off from the start, because both take long and not everybody likes them |
 | `/pilot status`, `/pilot stop`, `/pilot help` | |
 
 For clearing chunks, put a bed and a chest with spare pickaxes beside the pit. With an elytra in the bag it flies out of the pit and back.
 
 In end cities it also takes along every ender chest that stands there and keeps them in the inventory. It needs a Silk Touch pickaxe for that; without one it leaves them standing and says so. It can't tell whether another player put one there.
+
+### Maxing gear at an enderman farm
+
+`/pilot enchant start` stands where you hit the endermen, kills what comes within reach and spends the experience until your gear has everything it can have. It never leaves its place, so these have to be within reach of it:
+
+- an enchanting table with 15 bookshelves,
+- an anvil (spare anvils in the chest: they wear out),
+- a grindstone, which turns useless books and bad enchantments back into plain ones,
+- one or more chests or barrels with lapis lazuli, plain books and food.
+
+What you wear and carry comes first and stays with you. After that it takes the diamond and netherite gear out of the chests, one set at a time (sword, four pieces of armor, two pickaxes, axe, shovel, hoe), and packs each finished set into an empty shulker box of its own. Put one empty shulker box into the chest for each set, and leave a free block right beside or above you where it can put the box down, with no hopper under it.
+
+It works out beforehand what the table will give, so it only pays for what is worth it. No table gives Mending, Swift Sneak or Soul Speed: put those books into the chest yourself, or it says at the end which ones are missing and goes on when you have brought them.
+
+For one set of ten pieces from nothing it needs roughly 30,000 points of experience (about 6,000 endermen), 6 to 8 stacks of lapis lazuli, half a stack of books, 3 anvils, and from you 10 Mending books, one Swift Sneak III and one Soul Speed III. Luck changes that a lot, so bring more lapis than that.
 
 ## SchematicPilot
 
