@@ -2,6 +2,7 @@ package taskpilot;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -227,6 +228,7 @@ final class Pilot {
 		if (Vault.left() != null) {
 			left.put("chest", Vault.left());
 		}
+		left.put("chests", Depot.left());
 		left.put("last", lastResult);
 		left.put("busy", job != null);
 		return left;
@@ -235,6 +237,7 @@ final class Pilot {
 	static void takeOver(Minecraft mc, Map<String, Object> left) {
 		Packer.left((BlockPos) left.get("box"));
 		Vault.left((BlockPos) left.get("chest"));
+		Depot.left(mc, left.get("chests") instanceof List<?> chests ? chests : List.of());
 		landing = null;
 		descent = null;
 		watching = null;
@@ -415,6 +418,7 @@ final class Pilot {
 	}
 
 	static void onTick(Minecraft mc) {
+		Depot.watch(mc);
 		if (descends() && active != null) {
 			// The next job waits until it stands.
 			active.controls.releaseAll();

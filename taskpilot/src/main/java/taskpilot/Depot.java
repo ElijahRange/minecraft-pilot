@@ -1,5 +1,8 @@
 package taskpilot;
 
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -7,15 +10,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.entity.LidBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 
 /**
  * The chests at the top, what is known to be in them, and the way from the shulker boxes into them. It puts one box down after the
@@ -31,14 +40,28 @@ final class Depot {
 	private static final int NEAR_Y = 7;
 	private static final int KEEP_COAL = 16;
 	private static final int MAX_CLICKS = 150;
-	/** Every so many visits it looks into a chest again that it remembers as full. */
-	private static final int LOOK_AGAIN = 4;
+	/** So long after it has looked into a chest itself, the lid may still be open from that. */
+	private static final int OWN_LID = 100;
+	private static final int WATCH_EVERY = 5;
 	private static final int TRIES = 3;
 	private static final int PUT_LIMIT = 200;
+	/** So many places for a box that it can't get to, and it takes any that is in reach. */
+	private static final int VAIN = 5;
 	/** These do something when they are clicked. */
 	private static final Set<String> TOUCHY = Set.of("loom", "note_block", "respawn_anchor", "target");
 	/** Good for crafting, or for the next chest. */
 	private static final Set<String> USEFUL = Set.of("stick", "crafting_table", "chest", "barrel", "iron_ingot", "wheat", "torch", "bucket", "water_bucket");
+
+	/**
+	 * What was in each chest when it was last looked into, with an empty stack for every free slot, and when that was. With dozens of
+	 * chests it takes minutes to look again, so this outlives the job. It only says where to go first: what counts is what is there.
+	 */
+	private static final Map<GlobalPos, List<ItemStack>> SEEN = new HashMap<>();
+	private static final Map<GlobalPos, Long> SEEN_AT = new HashMap<>();
+	/** Somebody else opened these since it has looked. */
+	private static final Set<GlobalPos> TOUCHED = new HashSet<>();
+	private static WeakReference<Object> server = new WeakReference<>(null);
+	private static int watched;
 
 	private final Pilot pilot;
 	private final Terrain terrain;
@@ -49,12 +72,12 @@ final class Depot {
 	private final Packer packer;
 	/** What the player had along at the start. Those kinds stay in the bag. */
 	private final Set<String> own;
-	/** What was in each chest when it was last looked into, with an empty stack for every free slot. */
-	private final Map<BlockPos, List<ItemStack>> seen = new HashMap<>();
-	private final Map<BlockPos, Integer> lookedAt = new HashMap<>();
-	private int visit;
+	/** When this visit began. */
+	private long began;
 	/** Those that didn't open this time. */
 	private final Set<BlockPos> shut = new HashSet<>();
+	/** It has tried those once more. */
+	private boolean again;
 	private BlockPos target;
 	private int clicks;
 	/** Places where a box or a chest did not work out. */
@@ -62,6 +85,7 @@ final class Depot {
 	private BlockPos heading;
 	/** Would also put a box where it is in the way for a moment. */
 	private boolean anywhere;
+	private int vain;
 	private int before = -1;
 	private int tries;
 	private boolean full;
@@ -70,6 +94,11 @@ final class Depot {
 	private BlockPos next;
 	private int putTicks;
 	private int puts;
+	/** For the status: how many boxes had something in them, and the chest it looks into for room. */
+	private int total;
+	private String search = "";
+	/** Chests it opened for room on this visit that had none. */
+	private int misses;
 
 	Depot(Pilot pilot, Base base, AreaTask home) {
 		this.pilot = pilot;
@@ -121,7 +150,7 @@ final class Depot {
 		return Packer.standing() != null && here(Packer.standing());
 	}
 
-	/** Every chest is full, and something is left that should go in. */
+	/** Every chest is full, and something is left that should go in. Not so when it couldn't get to most of them. */
 	boolean full() {
 		return full;
 	}
@@ -135,10 +164,14 @@ final class Depot {
 
 	void begin() {
 		cancel();
-		visit++;
+		began = now();
+		total = 0;
+		misses = 0;
 		shut.clear();
+		again = false;
 		bad.clear();
 		anywhere = false;
+		vain = 0;
 		before = -1;
 		tries = 0;
 		puts = 0;
@@ -146,24 +179,120 @@ final class Depot {
 		stranded = false;
 	}
 
+	private long now() {
+		return terrain.level.getGameTime();
+	}
+
+	long began() {
+		return began;
+	}
+
+	private GlobalPos at(BlockPos chest) {
+		return GlobalPos.of(terrain.level.dimension(), chest);
+	}
+
+	private static void forget(GlobalPos at) {
+		SEEN.remove(at);
+		SEEN_AT.remove(at);
+	}
+
+	/**
+	 * Call every tick, also without a job. Whatever somebody opens may have other things in it afterwards, so it has to look there again.
+	 * The game only tells of lids within 64 blocks.
+	 */
+	static void watch(Minecraft mc) {
+		if (mc.getConnection() != server.get()) {
+			left(mc, List.of());
+		}
+		boolean busy = mc.player == null || mc.level == null || Pilot.running() && mc.player.containerMenu != mc.player.inventoryMenu;
+		if (busy || SEEN.isEmpty() || ++watched % WATCH_EVERY != 0) {
+			return;
+		}
+		for (GlobalPos at : List.copyOf(SEEN.keySet())) {
+			if (!at.dimension().equals(mc.level.dimension()) || !mc.level.isLoaded(at.pos())) {
+				continue;
+			}
+			if (slots(mc.level.getBlockState(at.pos())) != SEEN.get(at).size()) {
+				forget(at);
+			} else if (mc.level.getGameTime() - SEEN_AT.get(at) > OWN_LID && open(mc.level, at.pos())) {
+				Pilot.debug("somebody opened the chest at " + at.pos().toShortString());
+				forget(at);
+				TOUCHED.add(at);
+			}
+		}
+	}
+
+	private static boolean open(Level level, BlockPos pos) {
+		BlockState state = level.getBlockState(pos);
+		return state.getBlock() instanceof BarrelBlock ? state.getValue(BarrelBlock.OPEN) : level.getBlockEntity(pos) instanceof LidBlockEntity lid && lid.getOpenNess(1) > 0;
+	}
+
+	/** How much goes into it, 0 when it is no chest. */
+	private static int slots(BlockState state) {
+		String id = Terrain.id(state);
+		return !id.equals("chest") && !id.equals("barrel") ? 0 : state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE ? 54 : 27;
+	}
+
+	/** For another version of this mod. */
+	static List<Object[]> left() {
+		List<Object[]> all = new ArrayList<>();
+		SEEN.forEach((at, inside) -> all.add(new Object[] {at, inside, SEEN_AT.get(at)}));
+		return all;
+	}
+
+	/** Forgets what it knew and goes by this. */
+	@SuppressWarnings("unchecked")
+	static void left(Minecraft mc, List<?> all) {
+		server = new WeakReference<>(mc.getConnection());
+		SEEN.clear();
+		SEEN_AT.clear();
+		TOUCHED.clear();
+		for (Object entry : all) {
+			Object[] one = (Object[]) entry;
+			SEEN.put((GlobalPos) one[0], (List<ItemStack>) one[1]);
+			SEEN_AT.put((GlobalPos) one[0], (Long) one[2]);
+		}
+	}
+
 	/** For the chest that is open now. */
 	void look(BlockPos chest) {
-		seen.put(chest, boxes.boxSlots().stream().map(s -> s.getItem().copy()).toList());
-		lookedAt.put(chest, visit);
+		SEEN.put(at(chest), boxes.boxSlots().stream().map(s -> s.getItem().copy()).toList());
+		SEEN_AT.put(at(chest), now());
+		TOUCHED.remove(at(chest));
 	}
 
 	void shut(BlockPos chest) {
 		shut.add(chest);
 	}
 
-	/** Null when it has not looked into it yet, or not for a while. */
+	int closed() {
+		return shut.size();
+	}
+
+	/** It has looked into it since then, and nobody else opened it afterwards. */
+	boolean knows(BlockPos chest, long since) {
+		return SEEN.containsKey(at(chest)) && SEEN_AT.get(at(chest)) >= since && SEEN.get(at(chest)).size() == slots(terrain.state(chest));
+	}
+
+	/** What it remembers to be in there, or null. */
 	List<ItemStack> inside(BlockPos chest) {
-		return visit - lookedAt.getOrDefault(chest, -LOOK_AGAIN) >= LOOK_AGAIN ? null : seen.get(chest);
+		return knows(chest, Long.MIN_VALUE) ? SEEN.get(at(chest)) : null;
+	}
+
+	/** Those that open, the nearest first. */
+	List<BlockPos> chests() {
+		BlockPos feet = terrain.feet();
+		return base.chests.stream().filter(chest -> !shut.contains(chest)).sorted(Comparator.comparingDouble(feet::distSqr)).toList();
+	}
+
+	/** Of these, the ones that it has not looked into since then: first where somebody else has been, then those it never saw, then the others. */
+	List<BlockPos> unknown(List<BlockPos> chests, long since) {
+		return chests.stream().filter(chest -> !knows(chest, since)).sorted(Comparator.comparingInt(chest -> TOUCHED.contains(at(chest)) ? 0 : inside(chest) == null ? 1 : 2)).toList();
 	}
 
 	/** How many of something are in all the chests together, as far as it knows. */
 	int count(Predicate<ItemStack> wanted) {
-		return base.chests.stream().filter(seen::containsKey).flatMap(chest -> seen.get(chest).stream()).filter(s -> !s.isEmpty() && wanted.test(s)).mapToInt(ItemStack::getCount).sum();
+		return base.chests.stream().map(this::inside).filter(java.util.Objects::nonNull).flatMap(List::stream).filter(s -> !s.isEmpty() && wanted.test(s)).mapToInt(ItemStack::getCount).sum();
 	}
 
 	private static boolean started(ItemStack there, ItemStack stack) {
@@ -174,30 +303,68 @@ final class Depot {
 		return inside.stream().anyMatch(there -> there.isEmpty() || started(there, stack));
 	}
 
-	/** Where to go with this: to a stack that is not full yet, or else to the first chest with a free slot. */
+	/** How many of these stacks go into a chest like this. */
+	private static int takes(List<ItemStack> inside, List<ItemStack> load) {
+		long free = inside.stream().filter(ItemStack::isEmpty).count();
+		int all = 0;
+		for (ItemStack stack : load) {
+			all += inside.stream().anyMatch(there -> started(there, stack)) || free-- > 0 ? 1 : 0;
+		}
+		return all;
+	}
+
+	/**
+	 * Where to go with this: to the nearest chest that takes all of it as far as it remembers, or else to the one with free slots that
+	 * takes the most. Going to every stack that is not full yet would be one more chest for each kind of ore.
+	 */
 	private BlockPos chestFor(List<ItemStack> load) {
-		BlockPos first = null;
-		for (BlockPos chest : base.chests) {
-			List<ItemStack> inside = seen.get(chest);
-			if (shut.contains(chest)) {
-				continue;
-			}
-			if (inside != null && load.stream().anyMatch(s -> s.getCount() < s.getMaxStackSize() && inside.stream().anyMatch(there -> started(there, s)))) {
+		search = "";
+		List<BlockPos> chests = chests();
+		BlockPos roomy = null;
+		BlockPos started = null;
+		int most = 0;
+		for (BlockPos chest : chests) {
+			List<ItemStack> inside = inside(chest);
+			int takes = inside == null ? 0 : takes(inside, load);
+			if (takes == load.size()) {
 				return chest;
 			}
-			if (first == null && (inside == null || load.stream().anyMatch(s -> fits(inside, s)))) {
-				first = chest;
+			if (takes > most && inside.stream().anyMatch(ItemStack::isEmpty)) {
+				roomy = chest;
+				most = takes;
 			}
+			started = started == null && takes > 0 ? chest : started;
 		}
+		if (roomy != null) {
+			return roomy;
+		}
+		List<BlockPos> unknown = unknown(chests, Long.MIN_VALUE);
+		if (unknown.isEmpty() && started != null) {
+			return started;
+		}
+		boolean fresh = !unknown.isEmpty();
 		// Somebody may have taken something out since.
-		return first != null ? first : base.chests.stream().filter(chest -> !shut.contains(chest) && lookedAt.getOrDefault(chest, 0) != visit).findFirst().orElse(null);
+		unknown = fresh ? unknown : unknown(chests, began);
+		if (unknown.isEmpty()) {
+			return null;
+		}
+		search = ", looking for room in chest " + (chests.size() - unknown(chests, began).size() + 1) + " of " + chests.size();
+		// They fill up from the bed outwards, so after a full one it tries the far end.
+		return fresh && misses % 2 == 1 ? base.chests.reversed().stream().filter(unknown::contains).findFirst().orElseThrow() : unknown.getFirst();
 	}
 
 	private boolean room() {
-		return bag.count(Depot::chest) > 0 || base.chests.stream().anyMatch(chest -> !shut.contains(chest)
-				&& (lookedAt.getOrDefault(chest, 0) != visit || seen.get(chest).stream().anyMatch(ItemStack::isEmpty)));
+		return bag.count(Depot::chest) > 0 || chests().stream().anyMatch(chest -> !knows(chest, began) || inside(chest).stream().anyMatch(ItemStack::isEmpty));
 	}
 
+	private int loaded() {
+		return bag.count(Packer::loaded) + (boxOut() ? 1 : 0);
+	}
+
+	/** Which box it is at, and whether it still has to find room. */
+	String status() {
+		return "Emptying the shulker boxes into the chests" + (total > 1 ? ", box " + Math.clamp(total - loaded() + 1, 1, total) + " of " + total : "") + search;
+	}
 	// ---- From the bag into the chests ----
 
 	/** Belongs in the chests: what was dug beyond what it climbs with, and what it picked up on the way. */
@@ -260,6 +427,8 @@ final class Depot {
 					shut.add(target);
 				}
 				look(target);
+				misses += !search.isEmpty() && inside(target).stream().noneMatch(ItemStack::isEmpty) ? 1 : 0;
+				search = "";
 				boxes.close();
 				target = null;
 			}
@@ -280,8 +449,7 @@ final class Depot {
 			Pilot.debug("put down a chest at " + next);
 			// It may be one half of a bigger one now.
 			for (Direction side : Direction.Plane.HORIZONTAL) {
-				seen.remove(next.relative(side));
-				lookedAt.remove(next.relative(side));
+				forget(at(next.relative(side)));
 			}
 			next = null;
 			base.scan();
@@ -307,9 +475,10 @@ final class Depot {
 
 	// ---- Boxes ----
 
-	/** Call every tick. DONE: everything is in the chests. FAILED: something is left, see full and stranded. */
+	/** Call every tick. DONE: everything is in the chests. FAILED: something is left, see full and stranded. Neither: it doesn't get to the chests. */
 	Hands.Result tick() {
 		boxes.quick = true;
+		total = Math.max(total, loaded());
 		if (packer.busy()) {
 			packer.tick();
 			if (!packer.busy()) {
@@ -322,6 +491,10 @@ final class Depot {
 			if (pilot.walker.tick() == Hands.Result.FAILED) {
 				bad.add(heading);
 				heading = null;
+				if (++vain >= VAIN && !anywhere) {
+					anywhere = true;
+					bad.clear();
+				}
 			}
 			return Hands.Result.BUSY;
 		}
@@ -334,7 +507,10 @@ final class Depot {
 				return Hands.Result.BUSY;
 			}
 			case FAILED -> {
-				full = true;
+				if (again()) {
+					return Hands.Result.BUSY;
+				}
+				full = mostSeen();
 				return end(Hands.Result.FAILED);
 			}
 			default -> { }
@@ -344,7 +520,10 @@ final class Depot {
 			return end(Hands.Result.DONE);
 		}
 		if (packer.rejected() || !room()) {
-			full = true;
+			if (again()) {
+				return Hands.Result.BUSY;
+			}
+			full = mostSeen();
 			return end(Hands.Result.FAILED);
 		}
 		if (tries >= TRIES) {
@@ -375,6 +554,23 @@ final class Depot {
 		return Hands.Result.BUSY;
 	}
 
+	/** Chests that didn't open are not full. Its own box may have been in the way, and it has that back now. */
+	private boolean again() {
+		if (again || shut.isEmpty()) {
+			return false;
+		}
+		Pilot.debug(shut.size() + " chests didn't open, trying them once more from " + terrain.feet());
+		again = true;
+		shut.clear();
+		packer.drop();
+		return true;
+	}
+
+	/** One that never opens doesn't matter, but from a place where it gets to hardly any it can't tell whether they are full. */
+	private boolean mostSeen() {
+		return shut.size() * 2 <= base.chests.size();
+	}
+
 	private Hands.Result end(Hands.Result result) {
 		cancel();
 		// What changed while a chest was being closed never arrived.
@@ -388,6 +584,7 @@ final class Depot {
 		target = null;
 		next = null;
 		heading = null;
+		search = "";
 	}
 
 	// ---- Where ----
@@ -442,6 +639,33 @@ final class Depot {
 
 	/** Whether something standing here would be in the way: what is around it hangs together only through this place. */
 	private boolean cuts(BlockPos pos) {
+		return parts(pos) || onSteps(pos);
+	}
+
+	/** The only way up for somebody one step further down. */
+	private boolean onSteps(BlockPos pos) {
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			BlockPos low = pos.relative(side).below();
+			if (!stands(low) || !walkable(low.above(2))) {
+				continue;
+			}
+			boolean other = false;
+			for (Direction way : Direction.Plane.HORIZONTAL) {
+				BlockPos beside = low.relative(way);
+				other |= !beside.above().equals(pos) && (stands(beside) || stands(beside.above()));
+			}
+			if (!other) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private boolean stands(BlockPos pos) {
+		return walkable(pos) && walkable(pos.above()) && terrain.floor(pos.below());
+	}
+
+	private boolean parts(BlockPos pos) {
 		int[][] ring = {{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}};
 		boolean[] open = new boolean[ring.length];
 		int first = -1;

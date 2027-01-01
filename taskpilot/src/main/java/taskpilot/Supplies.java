@@ -1,6 +1,9 @@
 package taskpilot;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
@@ -47,8 +50,13 @@ final class Supplies {
 	/** So many it takes even with a fuller bag, down to this many free slots. Without a box all stone is thrown away, and the bag stays full of the rest. */
 	private static final int BOXES_NEEDED = 6;
 	private static final int BOXES_LEAST_FREE = 5;
+	/** So many chests it knows nothing about it looks into on one visit, for things that it can still do without. */
+	private static final int LOOKS = 12;
+	/** After so many ticks it no longer goes by what it remembers when something is running low. */
+	private static final int OLD = 24000;
 
-	private enum Step { GO, FURNACE, STORE, UNLOAD, GATHER, WOOD, TABLE, CRAFT, TIDY, FOOD, DONE }
+	/** Unloading comes before looking for anything, because that makes room, and the chests it opens for it are known afterwards. */
+	private enum Step { GO, FURNACE, UNLOAD, STORE, GATHER, WOOD, TABLE, CRAFT, TIDY, FOOD, DONE }
 
 	private final Pilot pilot;
 	private final Terrain terrain;
@@ -73,9 +81,21 @@ final class Supplies {
 	private int stepTicks;
 	private int clicks;
 	private int chest;
+	/** The chest it is at, and those it has been at in this step. */
+	private BlockPos at;
+	private final Set<BlockPos> been = new HashSet<>();
+	/** Chests it has opened on this visit without knowing what is in them, and what it says meanwhile. */
+	private int looks;
+	private String looking;
 	private boolean needPickaxes;
 	/** It has so few uses left that it makes some when the chests have none. */
 	private boolean crafts;
+	/** It can't go on like this, so it looks everywhere. */
+	private boolean spent;
+	/** It has tried to get up to the ground that the chests stand on, and is on its way there: first on foot, then by stacking blocks. */
+	private boolean climbed;
+	private boolean climbing;
+	private boolean stacking;
 	private int made;
 	private int madeDiamond;
 	private boolean emptiedMore;
@@ -168,8 +188,12 @@ final class Supplies {
 			askedForFood = false;
 			return false;
 		}
+		return !askedForFood && starving();
+	}
+
+	private boolean starving() {
 		int level = terrain.player.getFoodData().getFoodLevel();
-		return !askedForFood && (level <= STARVING || (level < Pilot.HEALS_FROM && terrain.player.getHealth() <= HURT));
+		return level <= STARVING || (level < Pilot.HEALS_FROM && terrain.player.getHealth() <= HURT);
 	}
 
 	/** The way up is open again, so there is no need to wait. */
@@ -194,7 +218,7 @@ final class Supplies {
 	}
 
 	String status() {
-		return errand != null ? errand.status() : step == Step.UNLOAD ? "Emptying the shulker boxes into the chests" : "At the base";
+		return errand != null ? errand.status() : step == Step.UNLOAD ? depot.status() : looking != null ? looking : "At the base";
 	}
 
 	/** Leaves it for a while, and for longer each time the base can't be reached. */
@@ -210,6 +234,7 @@ final class Supplies {
 		boxes.close();
 		depot.cancel();
 		trek.cancel();
+		endStacking();
 		endErrand();
 		step = null;
 		onlyChests = false;
@@ -235,8 +260,8 @@ final class Supplies {
 		switch (step) {
 			case GO -> go();
 			case FURNACE -> furnace();
-			case STORE -> store();
 			case UNLOAD -> unload();
+			case STORE -> store();
 			case GATHER -> gather();
 			case WOOD -> wood();
 			case TABLE -> table();
@@ -270,11 +295,16 @@ final class Supplies {
 		next(Step.GO);
 		askedForFood = true;
 		gaveUp = false;
+		climbed = false;
+		climbing = false;
+		stacking = false;
 		depot.begin();
 		whole = false;
 		emptiedMore = false;
 		hauls = unloads() && (home.hasBoxes() || depot.boxOut());
-		crafts = !home.emptying() && bag.pickaxeUses() < USES_WANTED / 2;
+		looks = 0;
+		crafts = home.goesOn() && bag.pickaxeUses() < USES_WANTED / 2;
+		spent = crafts && (low() || !home.laden());
 		// The next load is a big one, so it takes enough along for that.
 		needPickaxes = crafts || hauls && home.goesOn() && bag.pickaxeUses() < USES_TAKEN / 2;
 		made = 0;
@@ -295,29 +325,83 @@ final class Supplies {
 		stepTicks = 0;
 		clicks = 0;
 		chest = 0;
+		at = null;
+		been.clear();
+		looking = null;
 		recipe = null;
 		spot = null;
 	}
 
 	private void go() {
+		if (stacking) {
+			stepTicks = 0;
+			Hands.Result result = pilot.walker.tick();
+			if (result != Hands.Result.BUSY) {
+				endStacking();
+			}
+			if (result == Hands.Result.FAILED) {
+				// From down there its box could fall into the pit.
+				unreachable();
+			}
+			return;
+		}
 		if (!trek.active()) {
 			if (PathSearch.flat(terrain.feet(), base.middle) <= 4 && Math.abs(terrain.feet().getY() - base.middle.getY()) <= 3) {
+				// In a hole beside the pit or on the last steps out of it, it is near enough, but reaches few chests or none, and a box would be in its way.
+				if (!climbed && !base.deep && terrain.feet().getY() < ground() - 1) {
+					climbed = true;
+					climbing = true;
+					trek.start(up(), base.middle, false, false);
+					return;
+				}
 				base.scan();
 				next(Step.FURNACE);
 				return;
 			}
+			climbing = false;
 			trek.start(PathSearch.within(p -> PathSearch.flat(p, base.middle) <= 4 && Math.abs(p.getY() - base.middle.getY()) <= 3, base.middle),
 					base.middle, false, true);
 		}
 		if (trek.tick() == Hands.Result.FAILED) {
-			if (failures == 0) {
-				pilot.say("I couldn't get to the base. I'll try again later.");
+			if (climbing) {
+				Pilot.debug("no way further up to the base from " + terrain.feet() + ", stacking blocks");
+				climbing = false;
+				stacking = true;
+				// So near the base it otherwise never does that. It digs nothing.
+				terrain.use(new Terrain.Rules(p -> false, p -> false, p -> !home.inPit(p), Terrain.SAFE_DROP));
+				pilot.walker.start(up(), false, Bag::scaffold);
+				return;
 			}
-			gaveUp = true;
+			unreachable();
 			return;
 		}
 		// Walking a long way is not being stuck.
 		stepTicks = 0;
+	}
+
+	private void unreachable() {
+		if (failures == 0) {
+			pilot.say("I couldn't get to the base. I'll try again later.");
+		}
+		gaveUp = true;
+	}
+
+	/** What the chests stand on. The bed can be further up. */
+	private int ground() {
+		return base.chests.stream().mapToInt(BlockPos::getY).reduce(base.middle.getY(), Math::min);
+	}
+
+	private PathSearch.Goal up() {
+		int ground = ground();
+		return PathSearch.within(p -> PathSearch.flat(p, base.middle) <= 4 && p.getY() >= ground - 1 && Math.abs(p.getY() - base.middle.getY()) <= 3, base.middle);
+	}
+
+	private void endStacking() {
+		if (stacking) {
+			stacking = false;
+			pilot.walker.cancel();
+			terrain.use(home.trip());
+		}
 	}
 
 	// ---- Furnace: iron for pickaxes, or meat. It works while the player is away, and the next visit empties it. ----
@@ -333,11 +417,11 @@ final class Supplies {
 
 	private void furnace() {
 		if (base.furnace == null || onlyChests || clicks > 12) {
-			next(Step.STORE);
+			next(onlyChests ? Step.STORE : Step.UNLOAD);
 			return;
 		}
 		switch (boxes.open(base.furnace)) {
-			case FAILED -> next(Step.STORE);
+			case FAILED -> next(onlyChests ? Step.STORE : Step.UNLOAD);
 			case BUSY -> { }
 			case DONE -> {
 				if (!boxes.ready()) {
@@ -347,11 +431,11 @@ final class Supplies {
 				List<Slot> box = boxes.boxSlots();
 				List<Slot> mine = boxes.bagSlots();
 				if (box.size() < 3) {
-					next(Step.STORE);
+					next(onlyChests ? Step.STORE : Step.UNLOAD);
 				} else if (box.get(2).hasItem() && !bag.full()) {
 					boxes.click(box.get(2), 0, ContainerInput.QUICK_MOVE);
 				} else if (!box.get(1).hasItem() && Boxes.find(mine, s -> s.is(ItemTags.COALS)) == null) {
-					next(Step.STORE);
+					next(onlyChests ? Step.STORE : Step.UNLOAD);
 				} else if (!box.get(0).hasItem() && Boxes.find(mine, this::spareMeat) != null) {
 					boxes.click(Boxes.find(mine, this::spareMeat), 0, ContainerInput.QUICK_MOVE);
 				} else if (!box.get(0).hasItem() && Boxes.find(mine, s -> Bag.id(s).equals("raw_iron")) != null) {
@@ -359,7 +443,7 @@ final class Supplies {
 				} else if (box.get(0).hasItem() && !box.get(1).hasItem() && Boxes.find(mine, s -> s.is(ItemTags.COALS)) != null) {
 					boxes.click(Boxes.find(mine, s -> s.is(ItemTags.COALS)), 0, ContainerInput.QUICK_MOVE);
 				} else {
-					next(Step.STORE);
+					next(onlyChests ? Step.STORE : Step.UNLOAD);
 				}
 			}
 		}
@@ -367,19 +451,53 @@ final class Supplies {
 
 	// ---- Chests ----
 
-	private void store() {
-		while (chest < base.chests.size() && dull(base.chests.get(chest))) {
-			chest++;
-		}
-		if (chest >= base.chests.size()) {
-			if (!hauls && !base.chests.isEmpty() && carriesTreasure() && Boxes.find(boxes.bagSlots(), this::putAway) != null && !saidFull) {
-				saidFull = true;
-				pilot.say("The chests by the bed are full, so I'm still carrying some of what I mined.");
-			}
-			next(onlyChests ? Step.DONE : whole ? Step.GATHER : Step.UNLOAD);
+	/** Everything out of the shulker boxes, and the boxes come along again. */
+	private void unload() {
+		if (!hauls) {
+			next(Step.STORE);
 			return;
 		}
-		BlockPos at = base.chests.get(chest);
+		// It has limits of its own.
+		stepTicks = 0;
+		switch (depot.tick()) {
+			case BUSY -> { }
+			case DONE -> next(Step.STORE);
+			case FAILED -> {
+				if (depot.stranded()) {
+					Pilot.debug("the boxes go into the chests as they are");
+					whole = true;
+				} else if (!depot.full()) {
+					if (failures == 0) {
+						pilot.say("I couldn't get to the chests. I'll try again later.");
+					}
+					gaveUp = true;
+					return;
+				} else if (!saidChestsFull && !stuck() && home.goesOn() && depot.closed() > 0) {
+					saidChestsFull = true;
+					pilot.say("I couldn't open " + depot.closed() + " of the chests at the top, and the others are full. I'll go on until my shulker boxes are full too, and then stop.");
+				} else if (!saidChestsFull && !stuck() && home.goesOn()) {
+					saidChestsFull = true;
+					pilot.say("The chests at the top are full. I'll go on until my shulker boxes are full too, and then stop. Put more chests within 8 blocks of the bed.");
+				}
+				next(Step.STORE);
+			}
+		}
+	}
+
+	/** Fetches what it needs, and puts away what did not come out of the shulker boxes. */
+	private void store() {
+		if (at == null) {
+			at = pick();
+			if (at == null) {
+				if (!hauls && !base.chests.isEmpty() && carriesTreasure() && Boxes.find(boxes.bagSlots(), this::putAway) != null && !saidFull) {
+					saidFull = true;
+					pilot.say("The chests by the bed are full, so I'm still carrying some of what I mined.");
+				}
+				next(onlyChests ? Step.DONE : Step.GATHER);
+				return;
+			}
+			been.add(at);
+		}
 		boxes.quick = hauls;
 		switch (boxes.open(at)) {
 			case FAILED -> {
@@ -414,38 +532,70 @@ final class Supplies {
 		}
 	}
 
-	/** Nothing to put into this chest or to take out of it, as far as it remembers. With many full chests that saves most of the time. */
-	private boolean dull(BlockPos at) {
-		List<ItemStack> inside = !hauls || wantsMore() || bag.count(Bag::food) < FOOD_LOW ? null : depot.inside(at);
-		return inside != null && inside.stream().noneMatch(s -> !s.isEmpty() && take(s, inside))
-				&& boxes.bagSlots().stream().noneMatch(s -> s.hasItem() && putAway(s.getItem()) && Depot.fits(inside, s.getItem()));
-	}
-
-	/** Everything out of the shulker boxes, and the boxes come along again. */
-	private void unload() {
-		if (!hauls) {
-			next(Step.GATHER);
-			return;
-		}
-		// It has limits of its own.
-		stepTicks = 0;
-		switch (depot.tick()) {
-			case BUSY -> { }
-			case DONE -> next(Step.GATHER);
-			case FAILED -> {
-				if (depot.stranded()) {
-					Pilot.debug("the boxes go into the chests as they are");
-					whole = true;
-					next(Step.STORE);
-					return;
-				}
-				if (!saidChestsFull && !stuck() && home.goesOn()) {
-					saidChestsFull = true;
-					pilot.say("The chests at the top are full. I'll go on until my shulker boxes are full too, and then stop. Put more chests within 8 blocks of the bed.");
-				}
-				next(Step.GATHER);
+	/**
+	 * The next chest that is worth opening, or null. It goes by what it remembers first. Those it knows nothing about it opens only as
+	 * long as something is missing: with dozens of chests, looking into all of them on every visit took longer than the digging.
+	 */
+	private BlockPos pick() {
+		looking = null;
+		List<BlockPos> left = depot.chests().stream().filter(chest -> !been.contains(chest)).toList();
+		List<ItemStack> give = boxes.bagSlots().stream().map(Slot::getItem).filter(s -> !s.isEmpty() && putAway(s)).toList();
+		for (BlockPos chest : left) {
+			List<ItemStack> inside = depot.inside(chest);
+			if (inside != null && (gives(inside) || give.stream().anyMatch(s -> Depot.fits(inside, s)))) {
+				return chest;
 			}
 		}
+		// For a worn pickaxe or some logs it doesn't go looking for room.
+		boolean room = give.stream().anyMatch(s -> Bag.treasure(s) || Packer.box(s));
+		Long since = room ? Long.valueOf(saidFull ? now() - OLD : depot.began()) : missing();
+		List<BlockPos> unknown = since == null ? List.of() : depot.unknown(left, since);
+		if (unknown.isEmpty()) {
+			return null;
+		}
+		int most = looks + (since == ANY && !(onlyChests && emptyBoxes() == 0) ? Math.min(unknown.size(), LOOKS - looks) : unknown.size());
+		looking = "Looking through the chests for " + (room ? "room" : String.join(" and ", wants())) + ", " + ++looks + " of " + most;
+		return unknown.getFirst();
+	}
+
+	/** Worth a walk for what it would take out of there. */
+	private boolean gives(List<ItemStack> inside) {
+		boolean fed = bag.count(Bag::food) >= FOOD_KEEP / 2;
+		return inside.stream().anyMatch(s -> !s.isEmpty() && take(s, inside) && (!bag.full() || Bag.usablePickaxe(s)) && !(fed && Bag.food(s)));
+	}
+
+	/** For missing(): a chest that it has ever looked into is good enough. */
+	private static final long ANY = Long.MIN_VALUE;
+
+	/** Something is missing, and chests that it has not looked into since this time may have it. Null when it has all it needs. */
+	private Long missing() {
+		boolean onward = home.goesOn() && !onlyChests;
+		if (onward && (wantsMore() && spent || starving() && !bag.hasMeal())) {
+			return depot.began();
+		}
+		if (onward && (wantsMore() && crafts || bag.count(Bag::food) < FOOD_GATHER)) {
+			return now() - OLD;
+		}
+		return !wants().isEmpty() && (looks < LOOKS || onlyChests && emptyBoxes() == 0) ? ANY : null;
+	}
+
+	private List<String> wants() {
+		List<String> wants = new ArrayList<>();
+		if (home.goesOn() && !onlyChests && wantsMore()) {
+			wants.add("pickaxes");
+		}
+		if (home.goesOn() && !onlyChests && bag.count(Bag::food) < FOOD_GATHER) {
+			wants.add("food");
+		}
+		if (home.goesOn() && Packer.on() && emptyBoxes() < BOXES_NEEDED && bag.freeSlots() > BOXES_LEAST_FREE) {
+			wants.add("shulker boxes");
+		}
+		return wants;
+	}
+
+	/** Those that are full now come along again empty. */
+	private int emptyBoxes() {
+		return bag.count(s -> Packer.usable(s) || hauls && !whole && Packer.full(s));
 	}
 
 	// ---- What it needs to make diamond pickaxes ----
@@ -595,6 +745,7 @@ final class Supplies {
 
 	private void nextChest() {
 		boxes.close();
+		at = null;
 		chest++;
 		clicks = 0;
 		stepTicks = 0;
@@ -628,8 +779,7 @@ final class Supplies {
 	private boolean take(ItemStack stack, List<ItemStack> inside) {
 		if (Packer.box(stack)) {
 			boolean pickaxesFirst = !onlyChests && wantsMore() && inside.stream().anyMatch(Bag::usablePickaxe);
-			// Those that are full now come along again empty.
-			int have = bag.count(s -> Packer.usable(s) || hauls && !whole && Packer.full(s));
+			int have = emptyBoxes();
 			return Packer.on() && Packer.empty(stack) && !pickaxesFirst && have < BOXES && bag.freeSlots() > (have < BOXES_NEEDED ? BOXES_LEAST_FREE : BOXES_KEEP_FREE);
 		}
 		if (onlyChests) {

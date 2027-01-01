@@ -134,8 +134,8 @@ final class Boxes {
 				// The server may have opened it a second time already. Then it drops every click in this first screen without a word.
 				return Hands.Result.BUSY;
 			}
-			// The contents arrive just after the screen does.
-			return settle-- > 0 ? Hands.Result.BUSY : Hands.Result.DONE;
+			// The contents arrive just after the screen does, all at once, and with them the first number that isn't 0.
+			return settle-- > 0 && player.containerMenu.getStateId() == 0 ? Hands.Result.BUSY : Hands.Result.DONE;
 		}
 		settle = SETTLE;
 		if (++ticks > OPEN_LIMIT) {
