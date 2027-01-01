@@ -55,6 +55,8 @@ All of them can be changed in Options, Controls.
 
 For clearing chunks, put a bed and a chest with spare pickaxes beside the pit. With an elytra in the bag it flies out of the pit and back.
 
+In end cities it also takes along every ender chest that stands there and keeps them in the inventory. It needs a Silk Touch pickaxe for that; without one it leaves them standing and says so. It can't tell whether another player put one there.
+
 ## SchematicPilot
 
 1. Put the `.litematic` file into the `schematics` folder of your Minecraft folder.
